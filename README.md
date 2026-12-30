@@ -8,14 +8,25 @@ Standalone Paper economy plugin for REAL SMP.
 - MariaDB 11.8+
 - Vault economy provider
 
-## Integrations
-Diamond Economy exposes a Vault economy service so AdvancedRegionMarket 3.5.5 and other Vault-compatible plugins can use the same Diamond balances.
+## Implemented in the current alpha
+- Integer-only Diamond balances stored in MariaDB.
+- Atomic player-to-player transfers, including offline recipients.
+- Physical Diamond and Diamond Block deposits (configurable block value; default 9).
+- Physical Diamond withdrawals, with inventory overflow dropped near the player.
+- Admin give/take/set commands, transaction history, and balance leaderboard.
+- Vault Economy provider intended for AdvancedRegionMarket 3.5.5 and other Vault integrations.
+- Configurable MiniMessage messages and currency settings.
 
-## Principles
-- Integer-only Diamond balances
-- MariaDB persistence and permanent transaction history
-- Atomic transfers and balance changes
-- Physical Diamond deposit and withdrawal
-- Offline-player payments
+## Commands
+- /bal [player]
+- /pay <player> <amount>
+- /deposit
+- /withdraw <amount>
+- /eco give|take|set <player> <amount>
+- /eco history <player>
+- /baltop [page]
 
-Production database credentials must be configured on the server and must not be committed to this repository.
+## Installation notes
+Install Vault and this plugin on the SMP backend only. Configure the MariaDB connection in plugins/DiamondEconomy/config.yml. Do not install another active Vault economy provider alongside DiamondEconomy. AdvancedRegionMarket should use Vault's registered economy service.
+
+Database credentials are intentionally excluded from source control. Transaction history is retained in the database; no cleanup task is configured.
