@@ -1,0 +1,344 @@
+package ir.realsmp.diamondeconomy;
+
+import net.milkbowl.vault.economy.AbstractEconomy;
+import net.milkbowl.vault.economy.EconomyResponse;
+import net.milkbowl.vault.economy.Economy;
+import org.bukkit.Bukkit;
+import org.bukkit.Material;
+import org.bukkit.OfflinePlayer;
+import org.bukkit.command.*;
+import org.bukkit.entity.Player;
+import org.bukkit.event.Listener;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.plugin.RegisteredServiceProvider;
+import org.bukkit.plugin.java.JavaPlugin;
+import net.kyori.adventure.text.minimessage.MiniMessage;
+
+import java.sql.*;
+import java.time.format.DateTimeFormatter;
+import java.time.ZoneId;
+import java.util.*;
+import java.math.BigDecimal;
+
+public final class DiamondEconomyPlugin extends JavaPlugin implements CommandExecutor, TabCompleter, Listener {
+    private final MiniMessage mini = MiniMessage.miniMessage();
+    private String prefix;
+    private String accountsTable, transactionsTable;
+    private Economy vaultProvider;
+
+    @Override public void onEnable() {
+        saveDefaultConfig();
+        prefix = getConfig().getString("messages.prefix", "");
+        String p = getConfig().getString("database.table-prefix", "de_");
+        if (!p.matches("[A-Za-z0-9_]+")) {
+            getLogger().severe("Invalid database table prefix. Disabling plugin.");
+            getServer().getPluginManager().disablePlugin(this); return;
+        }
+        accountsTable = p + "accounts";
+        transactionsTable = p + "transactions";
+        try {
+            Class.forName("org.mariadb.jdbc.Driver");
+            initializeDatabase();
+        } catch (Exception ex) {
+            getLogger().log(java.util.logging.Level.SEVERE, "Could not initialize MariaDB. Plugin disabled.", ex);
+            getServer().getPluginManager().disablePlugin(this); return;
+        }
+        for (String name : List.of("bal", "pay", "deposit", "withdraw", "eco", "baltop")) {
+            PluginCommand cmd = getCommand(name);
+            if (cmd != null) { cmd.setExecutor(this); cmd.setTabCompleter(this); }
+        }
+        if (getServer().getPluginManager().getPlugin("Vault") != null) {
+            vaultProvider = new DiamondVaultEconomy();
+            getServer().getServicesManager().register(Economy.class, vaultProvider, this, org.bukkit.plugin.ServicePriority.High);
+            getLogger().info("Registered Diamond Economy as the Vault economy provider.");
+        } else getLogger().warning("Vault was not found. Commands work, but Vault integrations are unavailable.");
+        getServer().getPluginManager().registerEvents(this, this);
+        getLogger().info("DiamondEconomy enabled. Currency uses whole Diamonds only.");
+    }
+
+    @Override public void onDisable() {
+        if (vaultProvider != null) getServer().getServicesManager().unregister(Economy.class, vaultProvider);
+    }
+
+    private Connection connect() throws SQLException {
+        String host = getConfig().getString("database.host", "127.0.0.1");
+        int port = getConfig().getInt("database.port", 3306);
+        String db = getConfig().getString("database.name", "realsmp");
+        String user = getConfig().getString("database.username", "realsmp");
+        String pass = getConfig().getString("database.password", "");
+        boolean ssl = getConfig().getBoolean("database.use-ssl", false);
+        return DriverManager.getConnection("jdbc:mariadb://" + host + ":" + port + "/" + db + "?sslMode=" + (ssl ? "verify-full" : "disable"), user, pass);
+    }
+
+    private void initializeDatabase() throws SQLException {
+        try (Connection c = connect(); Statement s = c.createStatement()) {
+            s.executeUpdate("CREATE TABLE IF NOT EXISTS " + accountsTable + " (uuid CHAR(36) PRIMARY KEY, username VARCHAR(16) NOT NULL, balance BIGINT NOT NULL DEFAULT 0, created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP, INDEX idx_balance (balance DESC)) ENGINE=InnoDB");
+            s.executeUpdate("CREATE TABLE IF NOT EXISTS " + transactionsTable + " (id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY, player_uuid CHAR(36) NOT NULL, player_name VARCHAR(16) NOT NULL, actor_uuid CHAR(36) NULL, actor_name VARCHAR(16) NOT NULL, type VARCHAR(32) NOT NULL, amount BIGINT NOT NULL, balance_after BIGINT NOT NULL, note VARCHAR(255) NULL, created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, INDEX idx_player_history (player_uuid, id), INDEX idx_created (created_at)) ENGINE=InnoDB");
+        }
+    }
+
+    private void ensureAccount(Connection c, UUID uuid, String name) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("INSERT IGNORE INTO " + accountsTable + " (uuid,username,balance) VALUES (?,?,0)")) {
+            ps.setString(1, uuid.toString()); ps.setString(2, safeName(name)); ps.executeUpdate();
+        }
+        try (PreparedStatement ps = c.prepareStatement("UPDATE " + accountsTable + " SET username=? WHERE uuid=?")) {
+            ps.setString(1, safeName(name)); ps.setString(2, uuid.toString()); ps.executeUpdate();
+        }
+    }
+
+    private String safeName(String name) { return name == null || name.isBlank() ? "Unknown" : name.substring(0, Math.min(16, name.length())); }
+    private long balance(UUID uuid, String name) throws SQLException {
+        try (Connection c = connect()) {
+            ensureAccount(c, uuid, name);
+            try (PreparedStatement ps = c.prepareStatement("SELECT balance FROM " + accountsTable + " WHERE uuid=?")) {
+                ps.setString(1, uuid.toString());
+                try (ResultSet rs = ps.executeQuery()) { return rs.next() ? rs.getLong(1) : 0L; }
+            }
+        }
+    }
+
+    private void log(Connection c, UUID player, String playerName, UUID actor, String actorName, String type, long amount, long after, String note) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("INSERT INTO " + transactionsTable + " (player_uuid,player_name,actor_uuid,actor_name,type,amount,balance_after,note) VALUES (?,?,?,?,?,?,?,?)")) {
+            ps.setString(1, player.toString()); ps.setString(2, safeName(playerName));
+            if (actor == null) ps.setNull(3, Types.CHAR); else ps.setString(3, actor.toString());
+            ps.setString(4, safeName(actorName)); ps.setString(5, type); ps.setLong(6, amount); ps.setLong(7, after); ps.setString(8, note); ps.executeUpdate();
+        }
+    }
+
+    private long change(UUID target, String targetName, UUID actor, String actorName, String type, long delta, String note) throws SQLException {
+        try (Connection c = connect()) {
+            c.setAutoCommit(false);
+            try {
+                ensureAccount(c, target, targetName);
+                long before;
+                try (PreparedStatement ps = c.prepareStatement("SELECT balance FROM " + accountsTable + " WHERE uuid=? FOR UPDATE")) {
+                    ps.setString(1, target.toString());
+                    try (ResultSet rs = ps.executeQuery()) { if (!rs.next()) throw new SQLException("Account missing"); before = rs.getLong(1); }
+                }
+                long after = Math.addExact(before, delta);
+                if (after < 0) throw new IllegalStateException("INSUFFICIENT");
+                try (PreparedStatement ps = c.prepareStatement("UPDATE " + accountsTable + " SET balance=? WHERE uuid=?")) {
+                    ps.setLong(1, after); ps.setString(2, target.toString()); ps.executeUpdate();
+                }
+                log(c, target, targetName, actor, actorName, type, Math.abs(delta), after, note);
+                c.commit(); return after;
+            } catch (Exception ex) { c.rollback(); if (ex instanceof SQLException se) throw se; if (ex instanceof RuntimeException re) throw re; throw new SQLException(ex); }
+            finally { c.setAutoCommit(true); }
+        }
+    }
+
+    private void transfer(Player from, OfflinePlayer to, long amount) throws SQLException {
+        try (Connection c = connect()) {
+            c.setAutoCommit(false);
+            try {
+                ensureAccount(c, from.getUniqueId(), from.getName());
+                ensureAccount(c, to.getUniqueId(), to.getName());
+                UUID first = from.getUniqueId().compareTo(to.getUniqueId()) < 0 ? from.getUniqueId() : to.getUniqueId();
+                UUID second = first.equals(from.getUniqueId()) ? to.getUniqueId() : from.getUniqueId();
+                long fb, tb;
+                try (PreparedStatement ps = c.prepareStatement("SELECT uuid,balance FROM " + accountsTable + " WHERE uuid IN (?,?) ORDER BY uuid FOR UPDATE")) {
+                    ps.setString(1, first.toString()); ps.setString(2, second.toString());
+                    try (ResultSet rs = ps.executeQuery()) {
+                        Map<String,Long> m = new HashMap<>(); while (rs.next()) m.put(rs.getString(1), rs.getLong(2));
+                        fb = m.get(from.getUniqueId().toString()); tb = m.get(to.getUniqueId().toString());
+                    }
+                }
+                if (fb < amount) throw new IllegalStateException("INSUFFICIENT");
+                long fAfter = fb - amount, tAfter = Math.addExact(tb, amount);
+                try (PreparedStatement ps = c.prepareStatement("UPDATE " + accountsTable + " SET balance=? WHERE uuid=?")) {
+                    ps.setLong(1, fAfter); ps.setString(2, from.getUniqueId().toString()); ps.executeUpdate();
+                    ps.setLong(1, tAfter); ps.setString(2, to.getUniqueId().toString()); ps.executeUpdate();
+                }
+                log(c, from.getUniqueId(), from.getName(), from.getUniqueId(), from.getName(), "PAY_SENT", amount, fAfter, "To " + to.getName());
+                log(c, to.getUniqueId(), to.getName(), from.getUniqueId(), from.getName(), "PAY_RECEIVED", amount, tAfter, "From " + from.getName());
+                c.commit();
+            } catch (Exception ex) { c.rollback(); if (ex instanceof SQLException se) throw se; throw ex; }
+            finally { c.setAutoCommit(true); }
+        }
+    }
+
+    private void msg(CommandSender sender, String key, Map<String,String> vars) {
+        String raw = getConfig().getString("messages." + key, "<red>Missing message: " + key + "</red>");
+        for (var e : vars.entrySet()) raw = raw.replace("{" + e.getKey() + "}", e.getValue());
+        sender.sendMessage(mini.deserialize(prefix + raw));
+    }
+    private void msg(CommandSender sender, String key) { msg(sender, key, Map.of()); }
+    private String n(long amount) { return String.format(Locale.US, "%,d", amount); }
+    private Long amount(String raw) { try { if (!raw.matches("[0-9]+")) return null; return Long.parseLong(raw); } catch (NumberFormatException e) { return null; } }
+    private OfflinePlayer offline(String name) {
+        Player online = Bukkit.getPlayerExact(name);
+        return online != null ? online : Bukkit.getOfflinePlayer(name);
+    }
+    private void noPerm(CommandSender s) { msg(s, "no-permission"); }
+    private void dbError(CommandSender s, Exception ex) { getLogger().log(java.util.logging.Level.SEVERE, "Economy database operation failed", ex); msg(s, "database-error"); }
+
+    @Override public boolean onCommand(CommandSender s, Command command, String label, String[] a) {
+        String cmd = command.getName().toLowerCase(Locale.ROOT);
+        if (cmd.equals("bal")) {
+            if (!s.hasPermission("diamondeconomy.balance")) { noPerm(s); return true; }
+            OfflinePlayer target = a.length > 0 && s.hasPermission("diamondeconomy.admin") ? offline(a[0]) : (s instanceof Player pl ? pl : null);
+            if (target == null) { msg(s, "usage", Map.of("usage", "/bal [player]")); return true; }
+            try { long b = balance(target.getUniqueId(), target.getName()); msg(s, target.getUniqueId().equals(s instanceof Player pl ? pl.getUniqueId() : target.getUniqueId()) ? "balance-self" : "balance-other", Map.of("balance", n(b), "player", safeName(target.getName()))); }
+            catch (Exception ex) { dbError(s, ex); } return true;
+        }
+        if (cmd.equals("pay")) {
+            if (!s.hasPermission("diamondeconomy.pay")) { noPerm(s); return true; }
+            if (!(s instanceof Player p)) { msg(s, "players-only"); return true; }
+            if (a.length != 2) { msg(s, "usage", Map.of("usage", "/pay <player> <amount>")); return true; }
+            OfflinePlayer target = offline(a[0]); Long value = amount(a[1]);
+            long min = getConfig().getLong("limits.pay-minimum", 1), max = getConfig().getLong("limits.pay-maximum", 1000000);
+            if (value == null || value < min || value > max) { msg(s, "pay-limits", Map.of("min", n(min), "max", n(max))); return true; }
+            if (target.getUniqueId().equals(p.getUniqueId())) { msg(s, "pay-self"); return true; }
+            try {
+                transfer(p, target, value);
+                msg(p, "pay-success", Map.of("amount", n(value), "player", safeName(target.getName())));
+                if (target.isOnline() && target.getPlayer() != null) msg(target.getPlayer(), "pay-received", Map.of("amount", n(value), "player", p.getName()));
+            } catch (IllegalStateException ex) { if ("INSUFFICIENT".equals(ex.getMessage())) msg(s, "pay-insufficient", Map.of("amount", n(value), "balance", n(balance(p.getUniqueId(), p.getName())))); else dbError(s, ex); }
+            catch (Exception ex) { dbError(s, ex); } return true;
+        }
+        if (cmd.equals("deposit")) {
+            if (!s.hasPermission("diamondeconomy.deposit")) { noPerm(s); return true; }
+            if (!(s instanceof Player p)) { msg(s, "players-only"); return true; }
+            long diamonds = 0, blocks = 0;
+            for (ItemStack it : p.getInventory().getStorageContents()) if (it != null) {
+                if (it.getType() == Material.DIAMOND && getConfig().getBoolean("physical.deposit-diamonds", true)) diamonds += it.getAmount();
+                if (it.getType() == Material.DIAMOND_BLOCK && getConfig().getBoolean("physical.deposit-diamond-blocks", true)) blocks += it.getAmount();
+            }
+            long value;
+            try { value = Math.addExact(diamonds, Math.multiplyExact(blocks, getConfig().getLong("physical.diamond-block-value", 9))); }
+            catch (ArithmeticException ex) { msg(s, "invalid-amount"); return true; }
+            if (value <= 0) { msg(s, "deposit-empty"); return true; }
+            for (int i=0;i<p.getInventory().getStorageContents().length;i++) {
+                ItemStack it=p.getInventory().getItem(i); if (it==null) continue;
+                if ((it.getType()==Material.DIAMOND && getConfig().getBoolean("physical.deposit-diamonds",true)) || (it.getType()==Material.DIAMOND_BLOCK && getConfig().getBoolean("physical.deposit-diamond-blocks",true))) p.getInventory().setItem(i,null);
+            }
+            try { change(p.getUniqueId(),p.getName(),p.getUniqueId(),p.getName(),"DEPOSIT",value,"Physical deposit"); msg(s,"deposit-success",Map.of("amount",n(value))); }
+            catch (Exception ex) {
+                // Restore removed physical currency if the database write fails.
+                givePhysical(p, diamonds, blocks); dbError(s,ex);
+            }
+            return true;
+        }
+        if (cmd.equals("withdraw")) {
+            if (!s.hasPermission("diamondeconomy.withdraw")) { noPerm(s); return true; }
+            if (!(s instanceof Player p)) { msg(s,"players-only"); return true; }
+            if (a.length!=1) { msg(s,"usage",Map.of("usage","/withdraw <amount>")); return true; }
+            Long value=amount(a[0]); long max=getConfig().getLong("limits.withdraw-maximum",1000000);
+            if (value==null || value<1 || value>max) { msg(s,"invalid-amount"); return true; }
+            try { change(p.getUniqueId(),p.getName(),p.getUniqueId(),p.getName(),"WITHDRAW",-value,"Physical withdrawal"); givePhysical(p,value,0); msg(s,"withdraw-success",Map.of("amount",n(value))); }
+            catch (IllegalStateException ex) { if ("INSUFFICIENT".equals(ex.getMessage())) msg(s,"pay-insufficient",Map.of("amount",n(value),"balance",n(balance(p.getUniqueId(),p.getName())))); else dbError(s,ex); }
+            catch (Exception ex) { dbError(s,ex); } return true;
+        }
+        if (cmd.equals("eco")) {
+            if (!s.hasPermission("diamondeconomy.admin")) { noPerm(s); return true; }
+            if (a.length>=2 && a[0].equalsIgnoreCase("history")) { showHistory(s,offline(a[1])); return true; }
+            if (a.length!=3) { msg(s,"usage",Map.of("usage","/eco <give|take|set> <player> <amount> | /eco history <player>")); return true; }
+            OfflinePlayer target=offline(a[1]); Long value=amount(a[2]);
+            if (value==null) { msg(s,"invalid-amount"); return true; }
+            try {
+                long delta; String type=a[0].toUpperCase(Locale.ROOT);
+                long current=balance(target.getUniqueId(),target.getName());
+                if (type.equals("GIVE")) delta=value;
+                else if (type.equals("TAKE")) delta=-value;
+                else if (type.equals("SET")) delta=Math.subtractExact(value,current);
+                else { msg(s,"usage",Map.of("usage","/eco <give|take|set> <player> <amount>")); return true; }
+                long after=change(target.getUniqueId(),target.getName(),s instanceof Player pl?pl.getUniqueId():null,s.getName(),"ADMIN_"+type,delta,"Admin command");
+                msg(s,"eco-success",Map.of("player",safeName(target.getName()),"balance",n(after)));
+            } catch (IllegalStateException ex) { msg(s,"pay-insufficient",Map.of("amount",n(value),"balance",n(0))); }
+            catch (Exception ex) { dbError(s,ex); } return true;
+        }
+        if (cmd.equals("baltop")) {
+            if (!s.hasPermission("diamondeconomy.baltop")) { noPerm(s); return true; }
+            int page=1; if(a.length>0) try {page=Math.max(1,Integer.parseInt(a[0]));}catch(NumberFormatException ignored){}
+            showTop(s,page); return true;
+        }
+        return true;
+    }
+
+    private void givePhysical(Player p,long diamonds,long blocks) {
+        while (diamonds>0) { int count=(int)Math.min(64,diamonds); deliver(p,new ItemStack(Material.DIAMOND,count)); diamonds-=count; }
+        while (blocks>0) { int count=(int)Math.min(64,blocks); deliver(p,new ItemStack(Material.DIAMOND_BLOCK,count)); blocks-=count; }
+    }
+    private void deliver(Player p,ItemStack item) {
+        Map<Integer,ItemStack> overflow=p.getInventory().addItem(item);
+        for(ItemStack extra:overflow.values()) p.getWorld().dropItemNaturally(p.getLocation(),extra);
+    }
+    private void showHistory(CommandSender s,OfflinePlayer p) {
+        try(Connection c=connect();PreparedStatement ps=c.prepareStatement("SELECT id,type,amount,created_at FROM "+transactionsTable+" WHERE player_uuid=? ORDER BY id DESC LIMIT 10")) {
+            ps.setString(1,p.getUniqueId().toString()); msg(s,"eco-history-header",Map.of("player",safeName(p.getName())));
+            try(ResultSet rs=ps.executeQuery()) { while(rs.next()) {
+                String date=rs.getTimestamp("created_at").toInstant().atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"));
+                msg(s,"history-line",Map.of("id",Long.toString(rs.getLong("id")),"type",rs.getString("type"),"amount",n(rs.getLong("amount")),"date",date));
+            }}
+        } catch(Exception ex){dbError(s,ex);}
+    }
+    private void showTop(CommandSender s,int page) {
+        try(Connection c=connect();PreparedStatement ps=c.prepareStatement("SELECT username,balance FROM "+accountsTable+" ORDER BY balance DESC,username ASC LIMIT 10 OFFSET ?")) {
+            ps.setInt(1,(page-1)*10); msg(s,"baltop-header",Map.of("page",Integer.toString(page)));
+            try(ResultSet rs=ps.executeQuery()) { int rank=(page-1)*10; boolean any=false; while(rs.next()){any=true;rank++;msg(s,"baltop-line",Map.of("rank",Integer.toString(rank),"player",rs.getString(1),"balance",n(rs.getLong(2))));} if(!any)msg(s,"baltop-empty"); }
+        } catch(Exception ex){dbError(s,ex);}
+    }
+
+    @Override public List<String> onTabComplete(CommandSender s,Command c,String alias,String[] a) {
+        if(c.getName().equalsIgnoreCase("eco") && s.hasPermission("diamondeconomy.admin")) {
+            if(a.length==1)return filter(List.of("give","take","set","history"),a[0]);
+            if(a.length==2 && !a[0].equalsIgnoreCase("history"))return null;
+        }
+        return Collections.emptyList();
+    }
+    private List<String> filter(List<String> values,String token){return values.stream().filter(v->v.startsWith(token.toLowerCase(Locale.ROOT))).toList();}
+
+    private final class DiamondVaultEconomy extends AbstractEconomy {
+        private OfflinePlayer player(String name) { return Bukkit.getOfflinePlayer(name); }
+        private boolean whole(double amount) { return Double.isFinite(amount) && amount > 0 && amount <= Long.MAX_VALUE && BigDecimal.valueOf(amount).stripTrailingZeros().scale() <= 0; }
+        @Override public boolean isEnabled(){return DiamondEconomyPlugin.this.isEnabled();}
+        @Override public String getName(){return "DiamondEconomy";}
+        @Override public boolean hasBankSupport(){return false;}
+        @Override public int fractionalDigits(){return 0;}
+        @Override public String format(double amount){return String.format(Locale.US,"%,.0f %s",amount,getConfig().getString("currency.plural","Diamonds"));}
+        @Override public String currencyNamePlural(){return getConfig().getString("currency.plural","Diamonds");}
+        @Override public String currencyNameSingular(){return getConfig().getString("currency.singular","Diamond");}
+        @Override public boolean hasAccount(String name){try{balance(player(name).getUniqueId(),name);return true;}catch(Exception e){return false;}}
+        @Override public boolean hasAccount(OfflinePlayer p){try{balance(p.getUniqueId(),p.getName());return true;}catch(Exception e){return false;}}
+        @Override public double getBalance(String name){try{return balance(player(name).getUniqueId(),name);}catch(Exception e){return 0;}}
+        @Override public double getBalance(OfflinePlayer p){try{return balance(p.getUniqueId(),p.getName());}catch(Exception e){return 0;}}
+        @Override public boolean has(String name,double amount){return whole(amount)&&getBalance(name)>=amount;}
+        @Override public boolean has(OfflinePlayer p,double amount){return whole(amount)&&getBalance(p)>=amount;}
+        @Override public EconomyResponse withdrawPlayer(String name,double amount){return withdrawPlayer(player(name),amount);}
+        @Override public EconomyResponse withdrawPlayer(OfflinePlayer p,double amount){
+            if(!whole(amount))return response(0, getBalance(p), EconomyResponse.ResponseType.FAILURE,"Only whole Diamond amounts are supported.");
+            try{long after=change(p.getUniqueId(),p.getName(),null,"Vault","VAULT_WITHDRAW",-((long)amount),"Vault withdrawal");return response(amount,after,EconomyResponse.ResponseType.SUCCESS,null);}
+            catch(Exception e){return response(amount,getBalance(p),EconomyResponse.ResponseType.FAILURE,e.getMessage());}
+        }
+        @Override public EconomyResponse depositPlayer(String name,double amount){return depositPlayer(player(name),amount);}
+        @Override public EconomyResponse depositPlayer(OfflinePlayer p,double amount){
+            if(!whole(amount))return response(0,getBalance(p),EconomyResponse.ResponseType.FAILURE,"Only whole Diamond amounts are supported.");
+            try{long after=change(p.getUniqueId(),p.getName(),null,"Vault","VAULT_DEPOSIT",(long)amount,"Vault deposit");return response(amount,after,EconomyResponse.ResponseType.SUCCESS,null);}
+            catch(Exception e){return response(amount,getBalance(p),EconomyResponse.ResponseType.FAILURE,e.getMessage());}
+        }
+        @Override public boolean createPlayerAccount(String name){try{balance(player(name).getUniqueId(),name);return true;}catch(Exception e){return false;}}
+        @Override public boolean createPlayerAccount(OfflinePlayer p){try{balance(p.getUniqueId(),p.getName());return true;}catch(Exception e){return false;}}
+        @Override public boolean hasAccount(String name,String world){return hasAccount(name);}
+        @Override public boolean hasAccount(OfflinePlayer p,String world){return hasAccount(p);}
+        @Override public double getBalance(String name,String world){return getBalance(name);}
+        @Override public double getBalance(OfflinePlayer p,String world){return getBalance(p);}
+        @Override public boolean has(String name,String world,double amount){return has(name,amount);}
+        @Override public boolean has(OfflinePlayer p,String world,double amount){return has(p,amount);}
+        @Override public EconomyResponse withdrawPlayer(String name,String world,double amount){return withdrawPlayer(name,amount);}
+        @Override public EconomyResponse withdrawPlayer(OfflinePlayer p,String world,double amount){return withdrawPlayer(p,amount);}
+        @Override public EconomyResponse depositPlayer(String name,String world,double amount){return depositPlayer(name,amount);}
+        @Override public EconomyResponse depositPlayer(OfflinePlayer p,String world,double amount){return depositPlayer(p,amount);}
+        @Override public EconomyResponse createBank(String name,String player){return response(0,0,EconomyResponse.ResponseType.NOT_IMPLEMENTED,"Banks are not supported.");}
+        @Override public EconomyResponse deleteBank(String name){return response(0,0,EconomyResponse.ResponseType.NOT_IMPLEMENTED,"Banks are not supported.");}
+        @Override public EconomyResponse bankBalance(String name){return response(0,0,EconomyResponse.ResponseType.NOT_IMPLEMENTED,"Banks are not supported.");}
+        @Override public EconomyResponse bankHas(String name,double amount){return response(0,0,EconomyResponse.ResponseType.NOT_IMPLEMENTED,"Banks are not supported.");}
+        @Override public EconomyResponse bankWithdraw(String name,double amount){return response(0,0,EconomyResponse.ResponseType.NOT_IMPLEMENTED,"Banks are not supported.");}
+        @Override public EconomyResponse bankDeposit(String name,double amount){return response(0,0,EconomyResponse.ResponseType.NOT_IMPLEMENTED,"Banks are not supported.");}
+        @Override public EconomyResponse isBankOwner(String name,String player){return response(0,0,EconomyResponse.ResponseType.NOT_IMPLEMENTED,"Banks are not supported.");}
+        @Override public EconomyResponse isBankMember(String name,String player){return response(0,0,EconomyResponse.ResponseType.NOT_IMPLEMENTED,"Banks are not supported.");}
+        @Override public List<String> getBanks(){return Collections.emptyList();}
+        @Override public boolean createPlayerAccount(String name,String world){return createPlayerAccount(name);}
+        @Override public boolean createPlayerAccount(OfflinePlayer p,String world){return createPlayerAccount(p);}
+        private EconomyResponse response(double amount,double balance,EconomyResponse.ResponseType type,String error){return new EconomyResponse(amount,balance,type,error);}
+    }
+}
