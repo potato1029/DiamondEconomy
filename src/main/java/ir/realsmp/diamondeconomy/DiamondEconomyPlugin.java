@@ -97,7 +97,7 @@ public final class DiamondEconomyPlugin extends JavaPlugin implements CommandExe
         }
     }
 
-    private long safeBalance(UUID uuid, String name) { try { return balance(uuid, name); } catch (SQLException ex) { getLogger().log(Level.SEVERE, "Could not read balance after a failed transaction", ex); return 0L; } }
+    private long safeBalance(UUID uuid, String name) { try { return balance(uuid, name); } catch (SQLException ex) { getLogger().log(java.util.logging.Level.SEVERE, "Could not read balance after a failed transaction", ex); return 0L; } }
 
     private void log(Connection c, UUID player, String playerName, UUID actor, String actorName, String type, long amount, long after, String note) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("INSERT INTO " + transactionsTable + " (player_uuid,player_name,actor_uuid,actor_name,type,amount,balance_after,note) VALUES (?,?,?,?,?,?,?,?)")) {
