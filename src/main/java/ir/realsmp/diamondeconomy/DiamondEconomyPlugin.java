@@ -97,6 +97,8 @@ public final class DiamondEconomyPlugin extends JavaPlugin implements CommandExe
         }
     }
 
+    private long safeBalance(UUID uuid, String name) { try { return balance(uuid, name); } catch (SQLException ex) { getLogger().log(Level.SEVERE, "Could not read balance after a failed transaction", ex); return 0L; } }
+
     private void log(Connection c, UUID player, String playerName, UUID actor, String actorName, String type, long amount, long after, String note) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("INSERT INTO " + transactionsTable + " (player_uuid,player_name,actor_uuid,actor_name,type,amount,balance_after,note) VALUES (?,?,?,?,?,?,?,?)")) {
             ps.setString(1, player.toString()); ps.setString(2, safeName(playerName));
@@ -193,7 +195,7 @@ public final class DiamondEconomyPlugin extends JavaPlugin implements CommandExe
                 transfer(p, target, value);
                 msg(p, "pay-success", Map.of("amount", n(value), "player", safeName(target.getName())));
                 if (target.isOnline() && target.getPlayer() != null) msg(target.getPlayer(), "pay-received", Map.of("amount", n(value), "player", p.getName()));
-            } catch (IllegalStateException ex) { if ("INSUFFICIENT".equals(ex.getMessage())) msg(s, "pay-insufficient", Map.of("amount", n(value), "balance", n(balance(p.getUniqueId(), p.getName())))); else dbError(s, ex); }
+            } catch (IllegalStateException ex) { if ("INSUFFICIENT".equals(ex.getMessage())) msg(s, "pay-insufficient", Map.of("amount", n(value), "balance", n(safeBalance(p.getUniqueId(), p.getName())))); else dbError(s, ex); }
             catch (Exception ex) { dbError(s, ex); } return true;
         }
         if (cmd.equals("deposit")) {
@@ -226,7 +228,7 @@ public final class DiamondEconomyPlugin extends JavaPlugin implements CommandExe
             Long value=amount(a[0]); long max=getConfig().getLong("limits.withdraw-maximum",1000000);
             if (value==null || value<1 || value>max) { msg(s,"invalid-amount"); return true; }
             try { change(p.getUniqueId(),p.getName(),p.getUniqueId(),p.getName(),"WITHDRAW",-value,"Physical withdrawal"); givePhysical(p,value,0); msg(s,"withdraw-success",Map.of("amount",n(value))); }
-            catch (IllegalStateException ex) { if ("INSUFFICIENT".equals(ex.getMessage())) msg(s,"pay-insufficient",Map.of("amount",n(value),"balance",n(balance(p.getUniqueId(),p.getName())))); else dbError(s,ex); }
+            catch (IllegalStateException ex) { if ("INSUFFICIENT".equals(ex.getMessage())) msg(s,"pay-insufficient",Map.of("amount",n(value),"balance",n(safeBalance(p.getUniqueId(),p.getName())))); else dbError(s,ex); }
             catch (Exception ex) { dbError(s,ex); } return true;
         }
         if (cmd.equals("eco")) {
