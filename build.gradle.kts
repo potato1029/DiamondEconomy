@@ -21,6 +21,5 @@ tasks.withType<JavaCompile>().configureEach {
 }
 tasks.shadowJar {
     archiveClassifier.set("")
-    relocate("org.mariadb", "ir.realsmp.diamondeconomy.libs.mariadb")
 }
 tasks.build { dependsOn(tasks.shadowJar) }
