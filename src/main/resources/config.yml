@@ -1,0 +1,44 @@
+currency:
+  singular: Diamond
+  plural: Diamonds
+  symbol: "💎"
+limits:
+  pay-minimum: 1
+  pay-maximum: 1000000
+  withdraw-maximum: 1000000
+physical:
+  diamond-block-value: 9
+  deposit-diamonds: true
+  deposit-diamond-blocks: true
+database:
+  host: 127.0.0.1
+  port: 3306
+  name: realsmp
+  username: realsmp
+  password: "CHANGE_ME"
+  use-ssl: false
+  table-prefix: "de_"
+messages:
+  prefix: "<gradient:#f472b6:#a78bfa><bold>DIAMOND</bold></gradient> <dark_gray>◆</dark_gray> "
+  no-permission: "<red>You do not have permission to do that.</red>"
+  players-only: "<red>This command can only be used by a player.</red>"
+  invalid-amount: "<red>Enter a valid whole number greater than zero.</red>"
+  player-not-found: "<red>Player <white>{player}</white> could not be found.</red>"
+  balance-self: "<gray>Balance:</gray> <aqua><bold>{balance}</bold></aqua> <gradient:#f472b6:#a78bfa>Diamonds</gradient>"
+  balance-other: "<white>{player}</white><gray>'s balance:</gray> <aqua><bold>{balance}</bold></aqua> <gradient:#f472b6:#a78bfa>Diamonds</gradient>"
+  pay-self: "<red>You cannot pay yourself.</red>"
+  pay-success: "<gray>You sent <aqua><bold>{amount}</bold></aqua> Diamonds to <white>{player}</white>.</gray>"
+  pay-received: "<gray>You received <aqua><bold>{amount}</bold></aqua> Diamonds from <white>{player}</white>.</gray>"
+  pay-insufficient: "<red>You need {amount} Diamonds, but your balance is {balance}.</red>"
+  pay-limits: "<red>Payment must be between {min} and {max} Diamonds.</red>"
+  deposit-success: "<gray>Deposited <aqua><bold>{amount}</bold></aqua> Diamonds.</gray>"
+  deposit-empty: "<red>You have no physical Diamonds or Diamond Blocks to deposit.</red>"
+  withdraw-success: "<gray>Withdrew <aqua><bold>{amount}</bold></aqua> Diamonds. Any overflow was dropped nearby.</gray>"
+  eco-success: "<gray>Updated <white>{player}</white>'s balance. New balance: <aqua><bold>{balance}</bold></aqua>.</gray>"
+  eco-history-header: "<gradient:#f472b6:#a78bfa><bold>TRANSACTION HISTORY</bold></gradient> <dark_gray>—</dark_gray> <white>{player}</white>"
+  history-line: "<dark_gray>#{id}</dark_gray> <gray>{type}</gray> <aqua>{amount}</aqua> <dark_gray>•</dark_gray> <gray>{date}</gray>"
+  baltop-header: "<gradient:#f472b6:#a78bfa><bold>DIAMOND TOP</bold></gradient> <dark_gray>— Page {page}</dark_gray>"
+  baltop-line: "<gray>#{rank}</gray> <white>{player}</white> <dark_gray>»</dark_gray> <aqua><bold>{balance}</bold></aqua>"
+  baltop-empty: "<gray>No economy accounts have been created yet.</gray>"
+  database-error: "<red>The economy database is temporarily unavailable. Please try again.</red>"
+  usage: "<gray>Usage: <white>{usage}</white></gray>"

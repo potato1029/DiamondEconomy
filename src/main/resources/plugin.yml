@@ -1,0 +1,34 @@
+name: DiamondEconomy
+version: 0.1.0-alpha.1
+main: ir.realsmp.diamondeconomy.DiamondEconomyPlugin
+api-version: '1.21'
+softdepend: [Vault]
+author: REAL SMP
+description: Integer-based Diamond economy with MariaDB and Vault integration.
+commands:
+  bal:
+    description: View your Diamond balance.
+    usage: /bal [player]
+    aliases: [balance]
+  pay:
+    description: Send Diamonds to another player.
+    usage: /pay <player> <amount>
+  deposit:
+    description: Deposit physical Diamonds and Diamond Blocks.
+    usage: /deposit
+  withdraw:
+    description: Withdraw virtual Diamonds as physical Diamonds.
+    usage: /withdraw <amount>
+  eco:
+    description: Administer the Diamond economy.
+    usage: /eco <give|take|set|history> ...
+  baltop:
+    description: View the richest players.
+    usage: /baltop [page]
+permissions:
+  diamondeconomy.balance: { default: true }
+  diamondeconomy.pay: { default: true }
+  diamondeconomy.deposit: { default: true }
+  diamondeconomy.withdraw: { default: true }
+  diamondeconomy.admin: { default: op }
+  diamondeconomy.baltop: { default: true }
