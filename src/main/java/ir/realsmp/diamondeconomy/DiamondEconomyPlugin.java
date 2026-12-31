@@ -320,6 +320,15 @@ public final class DiamondEconomyPlugin extends JavaPlugin implements CommandExe
         return out.toString();
     }
 
+    private String padRight(String value, int width) {
+        if (value.length() >= width) return value;
+        return value + " ".repeat(width - value.length());
+    }
+    private String padLeft(String value, int width) {
+        if (value.length() >= width) return value;
+        return " ".repeat(width - value.length()) + value;
+    }
+
     private void msg(CommandSender sender, String key, Map<String,String> vars) {
         String fallback = key.equals("reload-success")
                 ? "<green>DiamondEconomy configuration reloaded successfully.</green>"
@@ -334,7 +343,23 @@ public final class DiamondEconomyPlugin extends JavaPlugin implements CommandExe
         } else {
             raw = getConfig().getString("messages." + key, fallback);
         }
-        for (var e : vars.entrySet()) raw = raw.replace("{" + e.getKey() + "}", e.getValue());
+        Map<String, String> replacements = new HashMap<>(vars);
+        boolean alignedBaltopLine = key.equals("baltop-line")
+                && getConfig().getBoolean("baltop.alignment.enabled", true);
+        if (alignedBaltopLine) {
+            int playerWidth = Math.max(1, Math.min(32, getConfig().getInt("baltop.alignment.player-width", 16)));
+            int gap = Math.max(0, Math.min(32, getConfig().getInt("baltop.alignment.gap", 8)));
+            int balanceWidth = Math.max(1, Math.min(24, getConfig().getInt("baltop.alignment.balance-width", 9)));
+            String player = replacements.getOrDefault("player", "");
+            String balance = replacements.getOrDefault("balance", "");
+            replacements.put("player", padRight(player, playerWidth + gap));
+            replacements.put("balance", padLeft(balance, balanceWidth));
+        }
+        for (var e : replacements.entrySet()) raw = raw.replace("{" + e.getKey() + "}", e.getValue());
+        if (alignedBaltopLine) {
+            String font = getConfig().getString("baltop.alignment.font", "minecraft:uniform").trim();
+            if (!font.isEmpty()) raw = "<font:" + font + ">" + raw + "</font>";
+        }
         boolean isBaltopMessage = key.equals("baltop-header") || key.equals("baltop-line")
                 || key.equals("baltop-empty") || key.equals("baltop-footer");
         sender.sendMessage(mini.deserialize(normalizeLegacyColors((isBaltopMessage ? "" : prefix) + raw)));
