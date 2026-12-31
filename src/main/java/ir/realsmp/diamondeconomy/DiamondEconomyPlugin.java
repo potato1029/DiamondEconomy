@@ -83,7 +83,10 @@ public final class DiamondEconomyPlugin extends JavaPlugin implements CommandExe
         getLogger().info("DiamondEconomy enabled. Currency uses whole Diamonds only.");
     }
 
-    /** Adds newly introduced default settings to an existing config without overwriting user values. */
+    /**
+     * Adds only missing settings from the bundled config to the server's existing
+     * plugins/DiamondEconomy/config.yml. Existing values are never overwritten.
+     */
     private void migrateConfigDefaults() {
         try (InputStream input = getResource("config.yml")) {
             if (input == null) {
@@ -93,44 +96,36 @@ public final class DiamondEconomyPlugin extends JavaPlugin implements CommandExe
             YamlConfiguration defaults = YamlConfiguration.loadConfiguration(
                     new InputStreamReader(input, StandardCharsets.UTF_8));
             boolean changed = false;
+
             for (String path : defaults.getKeys(true)) {
                 if (defaults.isConfigurationSection(path)) continue;
                 if (!getConfig().contains(path)) {
                     getConfig().set(path, defaults.get(path));
                     changed = true;
+                    getLogger().info("Added missing config option: " + path);
                 }
             }
 
-            // Apply the explicitly requested configuration set once to existing installations.
-            // The database password is intentionally excluded so the server's secret is preserved.
-            if (getConfig().getInt("config-version", 0) < 2) {
-                List<String> requestedPaths = List.of(
-                        "currency.singular", "currency.plural", "currency.symbol",
-                        "limits.pay-minimum", "limits.pay-maximum",
-                        "limits.withdraw-minimum", "limits.withdraw-maximum",
-                        "physical.diamond-block-value", "physical.deposit-diamonds",
-                        "physical.deposit-diamond-blocks",
-                        "database.host", "database.port", "database.name", "database.username",
-                        "database.use-ssl", "database.table-prefix",
-                        "messages.prefix", "messages.no-permission", "messages.players-only",
-                        "messages.invalid-amount", "messages.player-not-found",
-                        "messages.balance-self", "messages.balance-other", "messages.pay-self",
-                        "messages.pay-success", "messages.pay-received", "messages.pay-insufficient",
-                        "messages.pay-limits", "messages.deposit-success", "messages.deposit-empty",
-                        "messages.withdraw-success", "messages.eco-success",
-                        "messages.eco-history-header", "messages.history-line",
-                        "messages.baltop-header", "messages.baltop-line", "messages.baltop-empty",
-                        "messages.database-error", "messages.usage"
-                );
-                for (String path : requestedPaths) {
-                    if (defaults.contains(path)) getConfig().set(path, defaults.get(path));
-                }
-                getConfig().set("config-version", 2);
+            // Explicit footer safety net for older server config files.
+            // These paths are added only when absent; custom footer values are preserved.
+            if (!getConfig().contains("baltop.footer.enabled")) {
+                getConfig().set("baltop.footer.enabled", true);
                 changed = true;
             }
+            if (!getConfig().contains("baltop.footer.blank-lines")) {
+                getConfig().set("baltop.footer.blank-lines", 1);
+                changed = true;
+            }
+            if (!getConfig().contains("baltop.footer.text")) {
+                String footer = defaults.getString("baltop.footer.text",
+                        "<gradient:#FFD361:#F72094>✦ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ ✦</gradient>");
+                getConfig().set("baltop.footer.text", footer);
+                changed = true;
+            }
+
             if (changed) {
                 saveConfig();
-                getLogger().info("Added missing default configuration options without overwriting existing settings.");
+                getLogger().info("Missing configuration options were added. Existing config values were preserved.");
             }
         } catch (IOException ex) {
             getLogger().log(java.util.logging.Level.SEVERE, "Could not migrate default configuration options.", ex);
@@ -329,10 +324,16 @@ public final class DiamondEconomyPlugin extends JavaPlugin implements CommandExe
         String fallback = key.equals("reload-success")
                 ? "<green>DiamondEconomy configuration reloaded successfully.</green>"
                 : "<red>Missing message: " + key + "</red>";
-        String raw = key.equals("baltop-footer")
-                ? getConfig().getString("baltop.footer.text",
-                    getConfig().getString("messages.baltop-footer", fallback))
-                : getConfig().getString("messages." + key, fallback);
+        String raw;
+        if (key.equals("baltop-footer")) {
+            raw = getConfig().getString("baltop.footer.text");
+            if (raw == null || raw.isBlank()) {
+                raw = getConfig().getString("messages.baltop-footer",
+                        "<gradient:#FFD361:#F72094>✦ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ ✦</gradient>");
+            }
+        } else {
+            raw = getConfig().getString("messages." + key, fallback);
+        }
         for (var e : vars.entrySet()) raw = raw.replace("{" + e.getKey() + "}", e.getValue());
         boolean isBaltopMessage = key.equals("baltop-header") || key.equals("baltop-line")
                 || key.equals("baltop-empty") || key.equals("baltop-footer");
