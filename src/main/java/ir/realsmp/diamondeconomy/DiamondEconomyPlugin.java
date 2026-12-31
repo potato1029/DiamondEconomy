@@ -99,7 +99,7 @@ public final class DiamondEconomyPlugin extends JavaPlugin implements CommandExe
 
             for (String path : defaults.getKeys(true)) {
                 if (defaults.isConfigurationSection(path)) continue;
-                if (!getConfig().contains(path)) {
+                if (!getConfig().isSet(path)) {
                     getConfig().set(path, defaults.get(path));
                     changed = true;
                     getLogger().info("Added missing config option: " + path);
@@ -108,15 +108,15 @@ public final class DiamondEconomyPlugin extends JavaPlugin implements CommandExe
 
             // Explicit footer safety net for older server config files.
             // These paths are added only when absent; custom footer values are preserved.
-            if (!getConfig().contains("baltop.footer.enabled")) {
+            if (!getConfig().isSet("baltop.footer.enabled")) {
                 getConfig().set("baltop.footer.enabled", true);
                 changed = true;
             }
-            if (!getConfig().contains("baltop.footer.blank-lines")) {
+            if (!getConfig().isSet("baltop.footer.blank-lines")) {
                 getConfig().set("baltop.footer.blank-lines", 1);
                 changed = true;
             }
-            if (!getConfig().contains("baltop.footer.text")) {
+            if (!getConfig().isSet("baltop.footer.text")) {
                 String footer = defaults.getString("baltop.footer.text",
                         "<gradient:#FFD361:#F72094>✦ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ ✦</gradient>");
                 getConfig().set("baltop.footer.text", footer);
