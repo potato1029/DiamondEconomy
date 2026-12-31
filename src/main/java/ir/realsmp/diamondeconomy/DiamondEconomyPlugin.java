@@ -134,9 +134,14 @@ public final class DiamondEconomyPlugin extends JavaPlugin implements CommandExe
             // changing any other custom formatting.
             String baltopLine = getConfig().getString("messages.baltop-line", "");
             if (baltopLine.contains("<dark_gray>:</dark_gray>")) {
-                getConfig().set("messages.baltop-line", baltopLine.replace("<dark_gray>:</dark_gray>", ""));
+                baltopLine = baltopLine.replace("<dark_gray>:</dark_gray>", "");
                 changed = true;
             }
+            if (baltopLine.contains("{balance}") && baltopLine.indexOf("{balance}") < baltopLine.indexOf("◆")) {
+                baltopLine = "<#38BDF8>•</#38BDF8> <#E5E7EB>{player}</#E5E7EB> <#F5C96B>◆</#F5C96B> <#7DD3FC>{balance}</#7DD3FC>";
+                changed = true;
+            }
+            getConfig().set("messages.baltop-line", baltopLine);
 
             if (changed) {
                 saveConfig();
@@ -378,17 +383,14 @@ public final class DiamondEconomyPlugin extends JavaPlugin implements CommandExe
         if (alignedBaltopLine) {
             int playerWidthPixels = Math.max(1, getConfig().getInt("baltop.alignment.player-width-pixels", 96));
             int gapPixels = Math.max(0, getConfig().getInt("baltop.alignment.gap-pixels", 12));
-            int balanceWidthPixels = Math.max(1, getConfig().getInt("baltop.alignment.balance-width-pixels", 54));
             try {
-                balanceWidthPixels = Math.max(balanceWidthPixels, Integer.parseInt(replacements.getOrDefault("_alignment-balance-width-pixels", "0")));
+                playerWidthPixels = Math.max(playerWidthPixels, Integer.parseInt(replacements.getOrDefault("_alignment-player-width-pixels", "0")));
             } catch (NumberFormatException ignored) { }
-            replacements.remove("_alignment-balance-width-pixels");
+            replacements.remove("_alignment-player-width-pixels");
             String player = replacements.getOrDefault("player", "");
-            String balance = replacements.getOrDefault("balance", "");
-            int playerPadding = Math.max(0, playerWidthPixels - minecraftTextWidth(player)) + gapPixels;
-            int balancePadding = Math.max(0, balanceWidthPixels - minecraftTextWidth(balance));
-            replacements.put("player", player + (playerPadding > 0 ? "<space:" + playerPadding + ">" : ""));
-            replacements.put("balance", (balancePadding > 0 ? "<space:" + balancePadding + ">" : "") + balance);
+            int paddingPixels = Math.max(0, playerWidthPixels - minecraftTextWidth(player)) + gapPixels;
+            int paddingSpaces = (paddingPixels + 3) / 4;
+            replacements.put("player", player + " ".repeat(paddingSpaces));
         }
         for (var e : replacements.entrySet()) raw = raw.replace("{" + e.getKey() + "}", e.getValue());
         if (alignedBaltopLine) {
@@ -587,12 +589,13 @@ public final class DiamondEconomyPlugin extends JavaPlugin implements CommandExe
             ps.setInt(1,pageSize);
             ps.setInt(2,offset);
             List<String[]> rows = new ArrayList<>();
-            int balanceWidthPixels = Math.max(1, getConfig().getInt("baltop.alignment.balance-width-pixels", 54));
+            int playerWidthPixels = 0;
             try(ResultSet rs=ps.executeQuery()) {
                 while(rs.next()) {
+                    String player = rs.getString(1);
                     String balance = n(rs.getLong(2));
-                    balanceWidthPixels = Math.max(balanceWidthPixels, minecraftTextWidth(balance));
-                    rows.add(new String[]{rs.getString(1), balance});
+                    playerWidthPixels = Math.max(playerWidthPixels, minecraftTextWidth(player));
+                    rows.add(new String[]{player, balance});
                 }
             }
             msg(s,"baltop-header",Map.of("page",Integer.toString(page),"entries",Integer.toString(pageSize),"start",Integer.toString(offset+1),"end",Integer.toString(offset+pageSize)));
@@ -606,7 +609,7 @@ public final class DiamondEconomyPlugin extends JavaPlugin implements CommandExe
                             "rank",Integer.toString(rank),
                             "player",row[0],
                             "balance",row[1],
-                            "_alignment-balance-width-pixels",Integer.toString(balanceWidthPixels)
+                            "_alignment-player-width-pixels",Integer.toString(playerWidthPixels)
                     ));
                 }
                 if (getConfig().getBoolean("baltop.footer.enabled", true)) {
