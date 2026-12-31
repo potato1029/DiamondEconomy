@@ -335,6 +335,20 @@ public final class DiamondEconomyPlugin extends JavaPlugin implements CommandExe
         return out.toString();
     }
 
+    // Approximate vanilla Minecraft default-font pixel widths for ASCII chat text.
+    // MiniMessage <space:n> inserts padding without changing the text font or size.
+    private int minecraftTextWidth(String value) {
+        int width = 0;
+        for (int i = 0; i < value.length(); i++) {
+            char ch = value.charAt(i);
+            if (ch == ' ') width += 4;
+            else if (",.:;!|ilI".indexOf(ch) >= 0) width += 2;
+            else if ("ft()[]{}rk".indexOf(ch) >= 0) width += 4;
+            else width += 6;
+        }
+        return width;
+    }
+
     private String padRight(String value, int width) {
         if (value.length() >= width) return value;
         return value + " ".repeat(width - value.length());
@@ -362,17 +376,19 @@ public final class DiamondEconomyPlugin extends JavaPlugin implements CommandExe
         boolean alignedBaltopLine = key.equals("baltop-line")
                 && getConfig().getBoolean("baltop.alignment.enabled", true);
         if (alignedBaltopLine) {
-            int playerWidth = Math.max(1, Math.min(32, getConfig().getInt("baltop.alignment.player-width", 16)));
-            int gap = Math.max(0, Math.min(32, getConfig().getInt("baltop.alignment.gap", 8)));
-            int balanceWidth = Math.max(1, getConfig().getInt("baltop.alignment.balance-width", 9));
+            int playerWidthPixels = Math.max(1, getConfig().getInt("baltop.alignment.player-width-pixels", 96));
+            int gapPixels = Math.max(0, getConfig().getInt("baltop.alignment.gap-pixels", 12));
+            int balanceWidthPixels = Math.max(1, getConfig().getInt("baltop.alignment.balance-width-pixels", 54));
             try {
-                balanceWidth = Math.max(balanceWidth, Integer.parseInt(replacements.getOrDefault("_alignment-balance-width", "0")));
+                balanceWidthPixels = Math.max(balanceWidthPixels, Integer.parseInt(replacements.getOrDefault("_alignment-balance-width-pixels", "0")));
             } catch (NumberFormatException ignored) { }
-            replacements.remove("_alignment-balance-width");
+            replacements.remove("_alignment-balance-width-pixels");
             String player = replacements.getOrDefault("player", "");
             String balance = replacements.getOrDefault("balance", "");
-            replacements.put("player", padRight(player, playerWidth + gap));
-            replacements.put("balance", padLeft(balance, balanceWidth));
+            int playerPadding = Math.max(0, playerWidthPixels - minecraftTextWidth(player)) + gapPixels;
+            int balancePadding = Math.max(0, balanceWidthPixels - minecraftTextWidth(balance));
+            replacements.put("player", player + (playerPadding > 0 ? "<space:" + playerPadding + ">" : ""));
+            replacements.put("balance", (balancePadding > 0 ? "<space:" + balancePadding + ">" : "") + balance);
         }
         for (var e : replacements.entrySet()) raw = raw.replace("{" + e.getKey() + "}", e.getValue());
         if (alignedBaltopLine) {
@@ -571,11 +587,11 @@ public final class DiamondEconomyPlugin extends JavaPlugin implements CommandExe
             ps.setInt(1,pageSize);
             ps.setInt(2,offset);
             List<String[]> rows = new ArrayList<>();
-            int balanceWidth = Math.max(1, getConfig().getInt("baltop.alignment.balance-width", 9));
+            int balanceWidthPixels = Math.max(1, getConfig().getInt("baltop.alignment.balance-width-pixels", 54));
             try(ResultSet rs=ps.executeQuery()) {
                 while(rs.next()) {
                     String balance = n(rs.getLong(2));
-                    balanceWidth = Math.max(balanceWidth, balance.length());
+                    balanceWidthPixels = Math.max(balanceWidthPixels, minecraftTextWidth(balance));
                     rows.add(new String[]{rs.getString(1), balance});
                 }
             }
@@ -590,7 +606,7 @@ public final class DiamondEconomyPlugin extends JavaPlugin implements CommandExe
                             "rank",Integer.toString(rank),
                             "player",row[0],
                             "balance",row[1],
-                            "_alignment-balance-width",Integer.toString(balanceWidth)
+                            "_alignment-balance-width-pixels",Integer.toString(balanceWidthPixels)
                     ));
                 }
                 if (getConfig().getBoolean("baltop.footer.enabled", true)) {
