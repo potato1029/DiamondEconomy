@@ -270,7 +270,8 @@ public final class DiamondEconomyPlugin extends JavaPlugin implements CommandExe
                 : "<red>Missing message: " + key + "</red>";
         String raw = getConfig().getString("messages." + key, fallback);
         for (var e : vars.entrySet()) raw = raw.replace("{" + e.getKey() + "}", e.getValue());
-        boolean isBaltopMessage = key.equals("baltop-header") || key.equals("baltop-line") || key.equals("baltop-empty");
+        boolean isBaltopMessage = key.equals("baltop-header") || key.equals("baltop-line")
+                || key.equals("baltop-empty") || key.equals("baltop-footer");
         sender.sendMessage(mini.deserialize(normalizeLegacyColors((isBaltopMessage ? "" : prefix) + raw)));
     }
     private void msg(CommandSender sender, String key) { msg(sender, key, Map.of()); }
@@ -425,7 +426,21 @@ public final class DiamondEconomyPlugin extends JavaPlugin implements CommandExe
     private void showTop(CommandSender s,int page) {
         try(Connection c=connect();PreparedStatement ps=c.prepareStatement("SELECT username,balance FROM "+accountsTable+" ORDER BY balance DESC,username ASC LIMIT 10 OFFSET ?")) {
             ps.setInt(1,(page-1)*10); msg(s,"baltop-header",Map.of("page",Integer.toString(page)));
-            try(ResultSet rs=ps.executeQuery()) { int rank=(page-1)*10; boolean any=false; while(rs.next()){any=true;rank++;msg(s,"baltop-line",Map.of("rank",Integer.toString(rank),"player",rs.getString(1),"balance",n(rs.getLong(2))));} if(!any)msg(s,"baltop-empty"); }
+            try(ResultSet rs=ps.executeQuery()) {
+                int rank=(page-1)*10;
+                boolean any=false;
+                while(rs.next()) {
+                    any=true;
+                    rank++;
+                    msg(s,"baltop-line",Map.of("rank",Integer.toString(rank),"player",rs.getString(1),"balance",n(rs.getLong(2))));
+                }
+                if(!any) {
+                    msg(s,"baltop-empty");
+                } else {
+                    s.sendMessage(net.kyori.adventure.text.Component.empty());
+                    msg(s,"baltop-footer");
+                }
+            }
         } catch(Exception ex){dbError(s,ex);}
     }
 
