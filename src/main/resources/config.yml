@@ -51,8 +51,12 @@ messages:
   eco-success: "<gray>Updated <white>{player}</white>'s balance. New balance: <aqua><bold>{balance}</bold></aqua>.</gray>"
   eco-history-header: "<gradient:#f472b6:#a78bfa><bold>TRANSACTION HISTORY</bold></gradient> <dark_gray>—</dark_gray> <white>{player}</white>"
   history-line: "<dark_gray>#{id}</dark_gray> <gray>{type}</gray> <aqua>{amount}</aqua> <dark_gray>•</dark_gray> <gray>{date}</gray>"
-  baltop-header: "<gradient:#f472b6:#a78bfa><bold>DIAMOND TOP</bold></gradient> <dark_gray>— Page {page}</dark_gray>"
-  baltop-line: "<gray>#{rank}</gray> <white>{player}</white> <dark_gray>»</dark_gray> <aqua><bold>{balance}</bold></aqua>"
-  baltop-empty: "<gray>No economy accounts have been created yet.</gray>"
+  baltop-header: |
+    <b><gradient:#38BDF8:#7DD3FC:#E0F2FE:#60A5FA>ᴅɪᴀᴍᴏɴᴅ ᴛᴏᴘ</gradient></b>
+    <dark_gray>━━━━━━━━━━━━━━━━━━━━</dark_gray>
+    <gradient:#7DD3FC:#E0F2FE><bold>TOP 10 PLAYERS</bold></gradient> <dark_gray>•</dark_gray> <white>PAGE</white> <aqua><bold>{page}</bold></aqua>
+    <dark_gray>━━━━━━━━━━━━━━━━━━━━</dark_gray>
+  baltop-line: "<gradient:#38BDF8:#7DD3FC:#60A5FA>•</gradient> <white><bold>{player}</bold></white> <dark_gray>:</dark_gray> <gradient:#7DD3FC:#E0F2FE:#38BDF8><bold>{balance}</bold></gradient> <aqua>◆</aqua>"
+  baltop-empty: "<gray>No players found on this page.</gray>"
   database-error: "<red>The economy database is temporarily unavailable. Please try again.</red>"
   usage: "<gray>Usage: <white>{usage}</white></gray>"
