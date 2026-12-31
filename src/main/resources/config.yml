@@ -50,8 +50,8 @@ messages:
   dia-help: |
     <gradient:#61C6EE:#A3DEFF:#61C6EE><bold>ᴅɪᴀᴍᴏɴᴅ ᴇᴄᴏɴᴏᴍʏ</bold></gradient>
     <gray>/dia bal [player] <dark_gray>—</dark_gray> View balance</gray>
-    <gray>/dia pay <player> <amount> <dark_gray>—</dark_gray> Send Diamonds</gray>
-    <gray>/dia deposit <dark_gray>—</dark_gray> Deposit physical Diamonds</gray>
+    <gray>/dia pay <player> <amount> <dark_gray>—</dark_gray> Send ◆</gray>
+    <gray>/dia deposit <dark_gray>—</dark_gray> Deposit physical ◆</gray>
     <gray>/dia withdraw <amount> <dark_gray>—</dark_gray> Withdraw Diamonds</gray>
     <gray>/dia eco <give|take|set|history> ...</gray>
     <gray>/dia baltop [page]</gray>
@@ -65,14 +65,14 @@ messages:
   balance-self: "<gray>Balance:</gray> <aqua><bold>{balance}</bold></aqua> <gradient:#f472b6:#a78bfa>Diamonds</gradient>"
   balance-other: "<white>{player}</white><gray>'s balance:</gray> <aqua><bold>{balance}</bold></aqua> <gradient:#f472b6:#a78bfa>Diamonds</gradient>"
   pay-self: "<red>You cannot pay yourself.</red>"
-  pay-success: "<gray>You sent <aqua><bold>{amount}</bold></aqua> Diamonds to <white>{player}</white>.</gray>"
-  pay-received: "<gray>You received <aqua><bold>{amount}</bold></aqua> Diamonds from <white>{player}</white>.</gray>"
-  pay-insufficient: "<red>You need {amount} Diamonds, but your balance is {balance}.</red>"
-  pay-limits: "<red>Payment must be between {min} and {max} Diamonds.</red>"
+  pay-success: "<gray>You sent <aqua><bold>{amount}</bold></aqua> ◆ to <white>{player}</white>.</gray>"
+  pay-received: "<gray>You received <aqua><bold>{amount}</bold></aqua> ◆ from <white>{player}</white>.</gray>"
+  pay-insufficient: "<red>You need {amount} ◆, but your balance is {balance}.</red>"
+  pay-limits: "<red>Payment must be between {min} and {max} ◆.</red>"
   deposit-success: "<gray>Deposited <aqua><bold>{amount}</bold></aqua> Diamonds.</gray>"
-  deposit-empty: "<red>You have no physical Diamonds or Diamond Blocks to deposit.</red>"
+  deposit-empty: "<red>You have no physical ◆ or Diamond Blocks to deposit.</red>"
   withdraw-success: "<gray>Withdrew <aqua><bold>{amount}</bold></aqua> Diamonds. Any overflow was dropped nearby.</gray>"
-  withdraw-limits: "<red>Withdrawal must be between {min} and {max} Diamonds.</red>"
+  withdraw-limits: "<red>Withdrawal must be between {min} and {max} ◆.</red>"
   eco-success: "<gray>Updated <white>{player}</white>'s balance. New balance: <aqua><bold>{balance}</bold></aqua>.</gray>"
   eco-history-header: "<gradient:#f472b6:#a78bfa><bold>TRANSACTION HISTORY</bold></gradient> <dark_gray>—</dark_gray> <white>{player}</white>"
   history-line: "<dark_gray>#{id}</dark_gray> <gray>{type}</gray> <aqua>{amount}</aqua> <dark_gray>•</dark_gray> <gray>{date}</gray>"
