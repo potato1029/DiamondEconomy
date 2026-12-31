@@ -8,7 +8,31 @@ commands:
 limits:
   pay-minimum: 1
   pay-maximum: 1000000
+  withdraw-minimum: 1
   withdraw-maximum: 1000000
+
+# Number display format. Uses Java DecimalFormat syntax.
+format:
+  number-pattern: "#,##0"
+
+# Baltop display and ranking options.
+baltop:
+  entries-per-page: 10
+  order-by: balance # balance or username
+  order: DESC # DESC or ASC
+  footer:
+    enabled: true
+    blank-lines: 1
+
+# Transaction history display.
+history:
+  max-entries: 10 # Allowed range: 1-100
+  date-format: "yyyy-MM-dd HH:mm"
+
+# Online balance placeholder cache.
+# Changing this setting requires a full server restart.
+cache:
+  refresh-interval-ticks: 40
 physical:
   diamond-block-value: 9
   deposit-diamonds: true
@@ -48,6 +72,7 @@ messages:
   deposit-success: "<gray>Deposited <aqua><bold>{amount}</bold></aqua> Diamonds.</gray>"
   deposit-empty: "<red>You have no physical Diamonds or Diamond Blocks to deposit.</red>"
   withdraw-success: "<gray>Withdrew <aqua><bold>{amount}</bold></aqua> Diamonds. Any overflow was dropped nearby.</gray>"
+  withdraw-limits: "<red>Withdrawal must be between {min} and {max} Diamonds.</red>"
   eco-success: "<gray>Updated <white>{player}</white>'s balance. New balance: <aqua><bold>{balance}</bold></aqua>.</gray>"
   eco-history-header: "<gradient:#f472b6:#a78bfa><bold>TRANSACTION HISTORY</bold></gradient> <dark_gray>—</dark_gray> <white>{player}</white>"
   history-line: "<dark_gray>#{id}</dark_gray> <gray>{type}</gray> <aqua>{amount}</aqua> <dark_gray>•</dark_gray> <gray>{date}</gray>"
