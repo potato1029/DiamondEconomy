@@ -93,10 +93,25 @@ public final class DiamondEconomyPlugin extends JavaPlugin implements CommandExe
     }
 
     private void initializeDatabase() throws SQLException {
+        initializeDatabase(accountsTable, transactionsTable);
+    }
+
+    private void initializeDatabase(String accounts, String transactions) throws SQLException {
         try (Connection c = connect(); Statement s = c.createStatement()) {
-            s.executeUpdate("CREATE TABLE IF NOT EXISTS " + accountsTable + " (uuid CHAR(36) PRIMARY KEY, username VARCHAR(16) NOT NULL, balance BIGINT NOT NULL DEFAULT 0, created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP, INDEX idx_balance (balance DESC)) ENGINE=InnoDB");
-            s.executeUpdate("CREATE TABLE IF NOT EXISTS " + transactionsTable + " (id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY, player_uuid CHAR(36) NOT NULL, player_name VARCHAR(16) NOT NULL, actor_uuid CHAR(36) NULL, actor_name VARCHAR(16) NOT NULL, type VARCHAR(32) NOT NULL, amount BIGINT NOT NULL, balance_after BIGINT NOT NULL, note VARCHAR(255) NULL, created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, INDEX idx_player_history (player_uuid, id), INDEX idx_created (created_at)) ENGINE=InnoDB");
+            s.executeUpdate("CREATE TABLE IF NOT EXISTS " + accounts + " (uuid CHAR(36) PRIMARY KEY, username VARCHAR(16) NOT NULL, balance BIGINT NOT NULL DEFAULT 0, created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP, INDEX idx_balance (balance DESC)) ENGINE=InnoDB");
+            s.executeUpdate("CREATE TABLE IF NOT EXISTS " + transactions + " (id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY, player_uuid CHAR(36) NOT NULL, player_name VARCHAR(16) NOT NULL, actor_uuid CHAR(36) NULL, actor_name VARCHAR(16) NOT NULL, type VARCHAR(32) NOT NULL, amount BIGINT NOT NULL, balance_after BIGINT NOT NULL, note VARCHAR(255) NULL, created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, INDEX idx_player_history (player_uuid, id), INDEX idx_created (created_at)) ENGINE=InnoDB");
         }
+    }
+
+    private void refreshOnlineBalanceCache() {
+        List<Map.Entry<UUID, String>> online = Bukkit.getOnlinePlayers().stream()
+                .map(player -> Map.entry(player.getUniqueId(), player.getName())).toList();
+        getServer().getScheduler().runTaskAsynchronously(this, () -> {
+            for (Map.Entry<UUID, String> entry : online) {
+                try { balanceCache.put(entry.getKey(), balance(entry.getKey(), entry.getValue())); }
+                catch (SQLException ex) { getLogger().warning("Could not refresh balance cache for " + entry.getValue() + " after reload."); }
+            }
+        });
     }
 
     private void ensureAccount(Connection c, UUID uuid, String name) throws SQLException {
@@ -216,18 +231,37 @@ public final class DiamondEconomyPlugin extends JavaPlugin implements CommandExe
             a = Arrays.copyOfRange(a, 1, a.length);
         }
         if (cmd.equals("reload")) {
-            if (!getConfig().getBoolean("commands.reload-enabled", true)) { msg(s, "reload-disabled"); return true; }
             if (!s.hasPermission("diamondeconomy.reload") && !s.hasPermission("diamondeconomy.admin")) { noPerm(s); return true; }
             try {
+                // Load the file first so edits to commands.reload-enabled are applied immediately.
                 reloadConfig();
+                if (!getConfig().getBoolean("commands.reload-enabled", true)) {
+                    msg(s, "reload-disabled");
+                    return true;
+                }
+
                 String tablePrefix = getConfig().getString("database.table-prefix", "de_");
-                if (!tablePrefix.matches("[A-Za-z0-9_]+")) throw new IllegalArgumentException("Invalid database table prefix.");
-                accountsTable = tablePrefix + "accounts";
-                transactionsTable = tablePrefix + "transactions";
+                if (tablePrefix == null || !tablePrefix.matches("[A-Za-z0-9_]+")) {
+                    throw new IllegalArgumentException("Invalid database table prefix. Use only letters, numbers and underscores.");
+                }
+
+                String nextAccountsTable = tablePrefix + "accounts";
+                String nextTransactionsTable = tablePrefix + "transactions";
+
+                // Verify the new database settings and create/check tables before switching active table names.
+                initializeDatabase(nextAccountsTable, nextTransactionsTable);
+
+                accountsTable = nextAccountsTable;
+                transactionsTable = nextTransactionsTable;
                 prefix = getConfig().getString("messages.prefix", "");
-                initializeDatabase();
+                refreshOnlineBalanceCache();
+
                 msg(s, "reload-success");
-            } catch (Exception ex) { dbError(s, ex); }
+                getLogger().info("Configuration reloaded by " + s.getName() + ".");
+            } catch (Exception ex) {
+                getLogger().log(java.util.logging.Level.SEVERE, "DiamondEconomy reload failed; active table names were not changed.", ex);
+                msg(s, "database-error");
+            }
             return true;
         }
         if (cmd.equals("bal")) {
