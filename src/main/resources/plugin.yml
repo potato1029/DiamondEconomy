@@ -2,7 +2,7 @@ name: DiamondEconomy
 version: 0.1.0-alpha.1
 main: ir.realsmp.diamondeconomy.DiamondEconomyPlugin
 api-version: '1.21'
-softdepend: [Vault]
+softdepend: [Vault, PlaceholderAPI]
 author: REAL SMP
 description: Integer-based Diamond economy with MariaDB and Vault integration.
 commands:
@@ -25,10 +25,14 @@ commands:
   baltop:
     description: View the richest players.
     usage: /baltop [page]
+  dia:
+    description: Main DiamondEconomy command and command shortcut.
+    usage: /dia <bal|pay|deposit|withdraw|eco|baltop|reload>
 permissions:
   diamondeconomy.balance: { default: true }
   diamondeconomy.pay: { default: true }
   diamondeconomy.deposit: { default: true }
   diamondeconomy.withdraw: { default: true }
   diamondeconomy.admin: { default: op }
+  diamondeconomy.reload: { default: op }
   diamondeconomy.baltop: { default: true }
