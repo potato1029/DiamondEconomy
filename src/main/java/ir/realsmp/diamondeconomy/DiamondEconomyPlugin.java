@@ -208,10 +208,69 @@ public final class DiamondEconomyPlugin extends JavaPlugin implements CommandExe
         });
     }
 
+    private String normalizeLegacyColors(String input) {
+        StringBuilder out = new StringBuilder(input.length() + 32);
+        for (int i = 0; i < input.length(); i++) {
+            char marker = input.charAt(i);
+            if ((marker == '&' || marker == '§') && i + 1 < input.length()) {
+                // &#RRGGBB
+                if (input.charAt(i + 1) == '#' && i + 8 < input.length()) {
+                    String hex = input.substring(i + 2, i + 8);
+                    if (hex.matches("[0-9a-fA-F]{6}")) {
+                        out.append("<#").append(hex).append(">");
+                        i += 7;
+                        continue;
+                    }
+                }
+                // &x&R&R&G&G&B&B / §x§R§R§G§G§B§B
+                if ((input.charAt(i + 1) == 'x' || input.charAt(i + 1) == 'X') && i + 13 < input.length()) {
+                    StringBuilder hex = new StringBuilder(6);
+                    int pos = i + 2;
+                    boolean valid = true;
+                    for (int n = 0; n < 6; n++) {
+                        if (pos + 1 >= input.length() || input.charAt(pos) != marker
+                                || Character.digit(input.charAt(pos + 1), 16) < 0) {
+                            valid = false;
+                            break;
+                        }
+                        hex.append(input.charAt(pos + 1));
+                        pos += 2;
+                    }
+                    if (valid) {
+                        out.append("<#").append(hex).append(">");
+                        i = pos - 1;
+                        continue;
+                    }
+                }
+                char code = Character.toLowerCase(input.charAt(i + 1));
+                String tag = switch (code) {
+                    case '0' -> "black"; case '1' -> "dark_blue"; case '2' -> "dark_green";
+                    case '3' -> "dark_aqua"; case '4' -> "dark_red"; case '5' -> "dark_purple";
+                    case '6' -> "gold"; case '7' -> "gray"; case '8' -> "dark_gray";
+                    case '9' -> "blue"; case 'a' -> "green"; case 'b' -> "aqua";
+                    case 'c' -> "red"; case 'd' -> "light_purple"; case 'e' -> "yellow";
+                    case 'f' -> "white"; case 'k' -> "obfuscated"; case 'l' -> "bold";
+                    case 'm' -> "strikethrough"; case 'n' -> "underlined"; case 'o' -> "italic";
+                    case 'r' -> "reset"; default -> null;
+                };
+                if (tag != null) {
+                    out.append('<').append(tag).append('>');
+                    i++;
+                    continue;
+                }
+            }
+            out.append(marker);
+        }
+        return out.toString();
+    }
+
     private void msg(CommandSender sender, String key, Map<String,String> vars) {
-        String raw = getConfig().getString("messages." + key, "<red>Missing message: " + key + "</red>");
+        String fallback = key.equals("reload-success")
+                ? "<green>DiamondEconomy configuration reloaded successfully.</green>"
+                : "<red>Missing message: " + key + "</red>";
+        String raw = getConfig().getString("messages." + key, fallback);
         for (var e : vars.entrySet()) raw = raw.replace("{" + e.getKey() + "}", e.getValue());
-        sender.sendMessage(mini.deserialize(prefix + raw));
+        sender.sendMessage(mini.deserialize(normalizeLegacyColors(prefix + raw)));
     }
     private void msg(CommandSender sender, String key) { msg(sender, key, Map.of()); }
     private String n(long amount) { return String.format(Locale.US, "%,d", amount); }
