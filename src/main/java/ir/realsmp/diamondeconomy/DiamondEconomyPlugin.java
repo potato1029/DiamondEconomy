@@ -364,7 +364,11 @@ public final class DiamondEconomyPlugin extends JavaPlugin implements CommandExe
         if (alignedBaltopLine) {
             int playerWidth = Math.max(1, Math.min(32, getConfig().getInt("baltop.alignment.player-width", 16)));
             int gap = Math.max(0, Math.min(32, getConfig().getInt("baltop.alignment.gap", 8)));
-            int balanceWidth = Math.max(1, Math.min(24, getConfig().getInt("baltop.alignment.balance-width", 9)));
+            int balanceWidth = Math.max(1, getConfig().getInt("baltop.alignment.balance-width", 9));
+            try {
+                balanceWidth = Math.max(balanceWidth, Integer.parseInt(replacements.getOrDefault("_alignment-balance-width", "0")));
+            } catch (NumberFormatException ignored) { }
+            replacements.remove("_alignment-balance-width");
             String player = replacements.getOrDefault("player", "");
             String balance = replacements.getOrDefault("balance", "");
             replacements.put("player", padRight(player, playerWidth + gap));
@@ -566,18 +570,30 @@ public final class DiamondEconomyPlugin extends JavaPlugin implements CommandExe
         try(Connection c=connect();PreparedStatement ps=c.prepareStatement(sql)) {
             ps.setInt(1,pageSize);
             ps.setInt(2,offset);
-            msg(s,"baltop-header",Map.of("page",Integer.toString(page),"entries",Integer.toString(pageSize),"start",Integer.toString(offset+1),"end",Integer.toString(offset+pageSize)));
+            List<String[]> rows = new ArrayList<>();
+            int balanceWidth = Math.max(1, getConfig().getInt("baltop.alignment.balance-width", 9));
             try(ResultSet rs=ps.executeQuery()) {
-                int rank=offset;
-                boolean any=false;
                 while(rs.next()) {
-                    any=true;
-                    rank++;
-                    msg(s,"baltop-line",Map.of("rank",Integer.toString(rank),"player",rs.getString(1),"balance",n(rs.getLong(2))));
+                    String balance = n(rs.getLong(2));
+                    balanceWidth = Math.max(balanceWidth, balance.length());
+                    rows.add(new String[]{rs.getString(1), balance});
                 }
-                if(!any) {
-                    msg(s,"baltop-empty");
-                } else if (getConfig().getBoolean("baltop.footer.enabled", true)) {
+            }
+            msg(s,"baltop-header",Map.of("page",Integer.toString(page),"entries",Integer.toString(pageSize),"start",Integer.toString(offset+1),"end",Integer.toString(offset+pageSize)));
+            if(rows.isEmpty()) {
+                msg(s,"baltop-empty");
+            } else {
+                int rank = offset;
+                for (String[] row : rows) {
+                    rank++;
+                    msg(s,"baltop-line",Map.of(
+                            "rank",Integer.toString(rank),
+                            "player",row[0],
+                            "balance",row[1],
+                            "_alignment-balance-width",Integer.toString(balanceWidth)
+                    ));
+                }
+                if (getConfig().getBoolean("baltop.footer.enabled", true)) {
                     int blankLines = Math.max(0, Math.min(5, getConfig().getInt("baltop.footer.blank-lines", 1)));
                     for (int i=0;i<blankLines;i++) s.sendMessage(net.kyori.adventure.text.Component.empty());
                     msg(s,"baltop-footer");
