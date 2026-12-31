@@ -106,7 +106,10 @@ baltop:
     font: "" # Empty keeps the normal Minecraft font size; optional custom font key.
     player-width: 16 # Player-name column width.
     gap: 8 # Extra spaces between the player-name and balance columns.
-    balance-width: 9 # Right-aligned balance column width.
+    balance-width: 9 # Legacy character-width setting; kept for existing configs.
+    player-width-pixels: 96 # Player column width measured in default Minecraft font pixels.
+    gap-pixels: 12 # Pixel gap between player name and balance.
+    balance-width-pixels: 54 # Minimum balance column width in pixels; grows for larger balances.
   # Footer shown after the last player in each non-empty /baltop page.
   footer:
     enabled: true
