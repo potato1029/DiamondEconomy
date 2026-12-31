@@ -269,7 +269,10 @@ public final class DiamondEconomyPlugin extends JavaPlugin implements CommandExe
         String fallback = key.equals("reload-success")
                 ? "<green>DiamondEconomy configuration reloaded successfully.</green>"
                 : "<red>Missing message: " + key + "</red>";
-        String raw = getConfig().getString("messages." + key, fallback);
+        String raw = key.equals("baltop-footer")
+                ? getConfig().getString("baltop.footer.text",
+                    getConfig().getString("messages.baltop-footer", fallback))
+                : getConfig().getString("messages." + key, fallback);
         for (var e : vars.entrySet()) raw = raw.replace("{" + e.getKey() + "}", e.getValue());
         boolean isBaltopMessage = key.equals("baltop-header") || key.equals("baltop-line")
                 || key.equals("baltop-empty") || key.equals("baltop-footer");
