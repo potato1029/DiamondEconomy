@@ -123,6 +123,21 @@ public final class DiamondEconomyPlugin extends JavaPlugin implements CommandExe
                 changed = true;
             }
 
+            // Migrate the previous uniform font default back to the normal Minecraft font.
+            // Keep custom fonts selected by server owners.
+            if ("minecraft:uniform".equals(getConfig().getString("baltop.alignment.font", ""))) {
+                getConfig().set("baltop.alignment.font", "");
+                changed = true;
+            }
+
+            // Remove the colon from the old default baltop row format without
+            // changing any other custom formatting.
+            String baltopLine = getConfig().getString("messages.baltop-line", "");
+            if (baltopLine.contains("<dark_gray>:</dark_gray>")) {
+                getConfig().set("messages.baltop-line", baltopLine.replace("<dark_gray>:</dark_gray>", ""));
+                changed = true;
+            }
+
             if (changed) {
                 saveConfig();
                 getLogger().info("Missing configuration options were added. Existing config values were preserved.");
@@ -357,7 +372,7 @@ public final class DiamondEconomyPlugin extends JavaPlugin implements CommandExe
         }
         for (var e : replacements.entrySet()) raw = raw.replace("{" + e.getKey() + "}", e.getValue());
         if (alignedBaltopLine) {
-            String font = getConfig().getString("baltop.alignment.font", "minecraft:uniform").trim();
+            String font = getConfig().getString("baltop.alignment.font", "").trim();
             if (!font.isEmpty()) raw = "<font:" + font + ">" + raw + "</font>";
         }
         boolean isBaltopMessage = key.equals("baltop-header") || key.equals("baltop-line")
