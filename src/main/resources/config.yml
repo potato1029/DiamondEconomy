@@ -1,7 +1,87 @@
 currency:
-  singular: "◆"
-  plural: "◆"
-  symbol: "◆"
+  singular: "Diamond"
+  plural: "Diamonds"
+  symbol: "💎"
+commands:
+  reload-enabled: true
+  pay-tab-complete-online-players: true
+limits:
+  pay-minimum: 1
+  pay-maximum: 1000000
+  withdraw-minimum: 1
+  withdraw-maximum: 1000000
+
+# Number display format. Uses Java DecimalFormat syntax.
+format:
+  number-pattern: "#,##0"
+
+# Baltop display and ranking options.
+baltop:
+  entries-per-page: 10
+  order-by: balance
+  order: DESC
+  footer:
+    enabled: true
+    blank-lines: 1
+    text: "<gradient:#FFD361:#4F1724><b>✦</b></gradient><gradient:#4F1724:#F72094><st><b> ───────</b></st><st><b>───────</b></st></gradient><gradient:#F72094:#3B0723><st><b>──────</b></st><st><b>────────</b></st></gradient><gradient:#3B0723:#FFD361><st><b> </b></st><b>✦</b></gradient>"
+
+history:
+  max-entries: 10
+  date-format: "yyyy-MM-dd HH:mm"
+
+cache:
+  refresh-interval-ticks: 40
+physical:
+  diamond-block-value: 9
+  deposit-diamonds: true
+  deposit-diamond-blocks: true
+database:
+  host: 127.0.0.1
+  port: 3306
+  name: realsmp
+  username: realsmp
+  password: "CHANGE_ME"
+  use-ssl: false
+  table-prefix: "de_"
+messages:
+  prefix: "<b><gradient:#61C6EE:#A3DEFF:#61C6EE>ᴅɪᴀᴍᴏɴᴅ : </gradient></b>"
+  dia-help: |
+    <gradient:#61C6EE:#A3DEFF:#61C6EE><bold>ᴅɪᴀᴍᴏɴᴅ ᴇᴄᴏɴᴏᴍʏ</bold></gradient>
+    <gray>/dia bal [player] <dark_gray>—</dark_gray> View balance</gray>
+    <gray>/dia pay <player> <amount> <dark_gray>—</dark_gray> Send ◆</gray>
+    <gray>/dia deposit <dark_gray>—</dark_gray> Deposit physical ◆</gray>
+    <gray>/dia withdraw <amount> <dark_gray>—</dark_gray> Withdraw Diamonds</gray>
+    <gray>/dia eco <give|take|set|history> ...</gray>
+    <gray>/dia baltop [page]</gray>
+    <gray>/dia reload <dark_gray>—</dark_gray> Reload configuration</gray>
+  reload-success: "<gradient:#61C6EE:#A3DEFF:#61C6EE>DiamondEconomy configuration reloaded successfully.</gradient>"
+  reload-disabled: "<red>Reload command is disabled in the configuration.</red>"
+  no-permission: "<red>You do not have permission to do that.</red>"
+  players-only: "<red>This command can only be used by a player.</red>"
+  invalid-amount: "<red>Enter a valid whole number greater than zero.</red>"
+  player-not-found: "<red>Player <white>{player}</white> could not be found.</red>"
+  balance-self: "<gray>Balance:</gray> &3{balance} &b◆"
+  balance-other: "<white>{player}</white><gray>'s balance:</gray> <aqua><bold>{balance}</bold></aqua> <gradient:#f472b6:#a78bfa>Diamonds</gradient>"
+  pay-self: "<red>You cannot pay yourself.</red>"
+  pay-success: "<gray>You sent <aqua><bold>{amount}</bold></aqua> Diamonds to <white>{player}</white>.</gray>"
+  pay-received: "<gray>You received <aqua><bold>{amount}</bold></aqua> Diamonds from <white>{player}</white>.</gray>"
+  pay-insufficient: "<red>You need {amount} Diamonds, but your balance is {balance}.</red>"
+  pay-limits: "<red>Payment must be between {min} and {max} Diamonds.</red>"
+  deposit-success: "<gray>Deposited <aqua><bold>{amount}</bold></aqua> Diamonds.</gray>"
+  deposit-empty: "<red>You have no physical Diamonds or Diamond Blocks to deposit.</red>"
+  withdraw-success: "<gray>Withdrew <aqua><bold>{amount}</bold></aqua> Diamonds. Any overflow was dropped nearby.</gray>"
+  withdraw-limits: "<red>Withdrawal must be between {min} and {max} Diamonds.</red>"
+  eco-success: "<gray>Updated <white>{player}</white>'s balance. New balance: <aqua><bold>{balance}</bold></aqua>.</gray>"
+  eco-history-header: "<gradient:#f472b6:#a78bfa><bold>TRANSACTION HISTORY</bold></gradient> <dark_gray>—</dark_gray> <white>{player}</white>"
+  history-line: "<dark_gray>#{id}</dark_gray> <gray>{type}</gray> <aqua>{amount}</aqua> <dark_gray>•</dark_gray> <gray>{date}</gray>"
+  baltop-header: |
+    <gradient:#FFD361:#4F1724><b>✦</b></gradient><gradient:#4F1724:#F72094><st><b> ────</b></st><b>ʀɪᴄ</b><b>ʜ ᴘᴇᴏ</b></gradient><gradient:#F72094:#3B0723><b>ᴘʟᴇ ᴄʟᴜʙ</b><st><b>────</b></st></gradient><gradient:#3B0723:#FFD361><st><b> </b></st><b>✦</b></gradient>
+    
+  baltop-line: "<#38BDF8>•</#38BDF8> <#E5E7EB>{player}</#E5E7EB> <dark_gray>:</dark_gray> <#7DD3FC>{balance}</#7DD3FC> <#F5C96B>◆</#F5C96B>"
+  baltop-empty: "<gray>No players found on this page.</gray>"
+  database-error: "<red>The economy database is temporarily unavailable. Please try again.</red>"
+  usage: "<gray>Usage: <white>{usage}</white></gray>"
+
 commands:
   reload-enabled: true
   pay-tab-complete-online-players: true
