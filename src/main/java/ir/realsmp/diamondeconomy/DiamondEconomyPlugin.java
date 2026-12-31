@@ -100,6 +100,34 @@ public final class DiamondEconomyPlugin extends JavaPlugin implements CommandExe
                     changed = true;
                 }
             }
+
+            // Apply the explicitly requested configuration set once to existing installations.
+            // The database password is intentionally excluded so the server's secret is preserved.
+            if (getConfig().getInt("config-version", 0) < 2) {
+                List<String> requestedPaths = List.of(
+                        "currency.singular", "currency.plural", "currency.symbol",
+                        "limits.pay-minimum", "limits.pay-maximum",
+                        "limits.withdraw-minimum", "limits.withdraw-maximum",
+                        "physical.diamond-block-value", "physical.deposit-diamonds",
+                        "physical.deposit-diamond-blocks",
+                        "database.host", "database.port", "database.name", "database.username",
+                        "database.use-ssl", "database.table-prefix",
+                        "messages.prefix", "messages.no-permission", "messages.players-only",
+                        "messages.invalid-amount", "messages.player-not-found",
+                        "messages.balance-self", "messages.balance-other", "messages.pay-self",
+                        "messages.pay-success", "messages.pay-received", "messages.pay-insufficient",
+                        "messages.pay-limits", "messages.deposit-success", "messages.deposit-empty",
+                        "messages.withdraw-success", "messages.eco-success",
+                        "messages.eco-history-header", "messages.history-line",
+                        "messages.baltop-header", "messages.baltop-line", "messages.baltop-empty",
+                        "messages.database-error", "messages.usage"
+                );
+                for (String path : requestedPaths) {
+                    if (defaults.contains(path)) getConfig().set(path, defaults.get(path));
+                }
+                getConfig().set("config-version", 2);
+                changed = true;
+            }
             if (changed) {
                 saveConfig();
                 getLogger().info("Added missing default configuration options without overwriting existing settings.");
