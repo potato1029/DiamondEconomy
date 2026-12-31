@@ -270,7 +270,8 @@ public final class DiamondEconomyPlugin extends JavaPlugin implements CommandExe
                 : "<red>Missing message: " + key + "</red>";
         String raw = getConfig().getString("messages." + key, fallback);
         for (var e : vars.entrySet()) raw = raw.replace("{" + e.getKey() + "}", e.getValue());
-        sender.sendMessage(mini.deserialize(normalizeLegacyColors(prefix + raw)));
+        boolean isBaltopMessage = key.equals("baltop-header") || key.equals("baltop-line") || key.equals("baltop-empty");
+        sender.sendMessage(mini.deserialize(normalizeLegacyColors((isBaltopMessage ? "" : prefix) + raw)));
     }
     private void msg(CommandSender sender, String key) { msg(sender, key, Map.of()); }
     private String n(long amount) { return String.format(Locale.US, "%,d", amount); }
