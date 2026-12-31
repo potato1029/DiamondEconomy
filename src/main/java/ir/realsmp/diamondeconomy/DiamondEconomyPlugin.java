@@ -663,7 +663,21 @@ public final class DiamondEconomyPlugin extends JavaPlugin implements CommandExe
 
     private final class DiamondVaultEconomy extends AbstractEconomy {
         private OfflinePlayer player(String name) { return Bukkit.getOfflinePlayer(name); }
-        private boolean whole(double amount) { return Double.isFinite(amount) && amount > 0 && amount <= Long.MAX_VALUE && BigDecimal.valueOf(amount).stripTrailingZeros().scale() <= 0; }
+        /**
+         * Vault exposes amounts as doubles, but DiamondEconomy stores whole Diamonds.
+         * Convert only exact positive integral values that fit in a signed long.
+         * BigDecimal.longValueExact() also rejects the double representation of
+         * 2^63, which compares equal to Long.MAX_VALUE as a double and would
+         * otherwise overflow when converted to long.
+         */
+        private Long wholeAmount(double amount) {
+            if (!Double.isFinite(amount) || amount <= 0) return null;
+            try {
+                return BigDecimal.valueOf(amount).longValueExact();
+            } catch (ArithmeticException ex) {
+                return null;
+            }
+        }
         @Override public boolean isEnabled(){return DiamondEconomyPlugin.this.isEnabled();}
         @Override public String getName(){return "DiamondEconomy";}
         @Override public boolean hasBankSupport(){return false;}
@@ -675,19 +689,21 @@ public final class DiamondEconomyPlugin extends JavaPlugin implements CommandExe
         @Override public boolean hasAccount(OfflinePlayer p){try{balance(p.getUniqueId(),p.getName());return true;}catch(Exception e){return false;}}
         @Override public double getBalance(String name){try{return balance(player(name).getUniqueId(),name);}catch(Exception e){return 0;}}
         @Override public double getBalance(OfflinePlayer p){try{return balance(p.getUniqueId(),p.getName());}catch(Exception e){return 0;}}
-        @Override public boolean has(String name,double amount){return whole(amount)&&getBalance(name)>=amount;}
-        @Override public boolean has(OfflinePlayer p,double amount){return whole(amount)&&getBalance(p)>=amount;}
+        @Override public boolean has(String name,double amount){Long value=wholeAmount(amount);return value!=null&&getBalance(name)>=value;}
+        @Override public boolean has(OfflinePlayer p,double amount){Long value=wholeAmount(amount);return value!=null&&getBalance(p)>=value;}
         @Override public EconomyResponse withdrawPlayer(String name,double amount){return withdrawPlayer(player(name),amount);}
         @Override public EconomyResponse withdrawPlayer(OfflinePlayer p,double amount){
-            if(!whole(amount))return response(0, getBalance(p), EconomyResponse.ResponseType.FAILURE,"Only whole Diamond amounts are supported.");
-            try{long after=change(p.getUniqueId(),p.getName(),null,"Vault","VAULT_WITHDRAW",-((long)amount),"Vault withdrawal");return response(amount,after,EconomyResponse.ResponseType.SUCCESS,null);}
-            catch(Exception e){return response(amount,getBalance(p),EconomyResponse.ResponseType.FAILURE,e.getMessage());}
+            Long value=wholeAmount(amount);
+            if(value==null)return response(0,getBalance(p),EconomyResponse.ResponseType.FAILURE,"Only positive whole Diamond amounts within the supported range are allowed.");
+            try{long after=change(p.getUniqueId(),p.getName(),null,"Vault","VAULT_WITHDRAW",-value,"Vault withdrawal");return response(value,after,EconomyResponse.ResponseType.SUCCESS,null);}
+            catch(Exception e){return response(value,getBalance(p),EconomyResponse.ResponseType.FAILURE,e.getMessage());}
         }
         @Override public EconomyResponse depositPlayer(String name,double amount){return depositPlayer(player(name),amount);}
         @Override public EconomyResponse depositPlayer(OfflinePlayer p,double amount){
-            if(!whole(amount))return response(0,getBalance(p),EconomyResponse.ResponseType.FAILURE,"Only whole Diamond amounts are supported.");
-            try{long after=change(p.getUniqueId(),p.getName(),null,"Vault","VAULT_DEPOSIT",(long)amount,"Vault deposit");return response(amount,after,EconomyResponse.ResponseType.SUCCESS,null);}
-            catch(Exception e){return response(amount,getBalance(p),EconomyResponse.ResponseType.FAILURE,e.getMessage());}
+            Long value=wholeAmount(amount);
+            if(value==null)return response(0,getBalance(p),EconomyResponse.ResponseType.FAILURE,"Only positive whole Diamond amounts within the supported range are allowed.");
+            try{long after=change(p.getUniqueId(),p.getName(),null,"Vault","VAULT_DEPOSIT",value,"Vault deposit");return response(value,after,EconomyResponse.ResponseType.SUCCESS,null);}
+            catch(Exception e){return response(value,getBalance(p),EconomyResponse.ResponseType.FAILURE,e.getMessage());}
         }
         @Override public boolean createPlayerAccount(String name){try{balance(player(name).getUniqueId(),name);return true;}catch(Exception e){return false;}}
         @Override public boolean createPlayerAccount(OfflinePlayer p){try{balance(p.getUniqueId(),p.getName());return true;}catch(Exception e){return false;}}
