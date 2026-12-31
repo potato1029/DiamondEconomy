@@ -18,6 +18,11 @@ import org.bukkit.plugin.java.JavaPlugin;
 import net.kyori.adventure.text.minimessage.MiniMessage;
 
 import java.sql.*;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import org.bukkit.configuration.file.YamlConfiguration;
 import java.time.format.DateTimeFormatter;
 import java.time.ZoneId;
 import java.util.*;
@@ -33,6 +38,7 @@ public final class DiamondEconomyPlugin extends JavaPlugin implements CommandExe
 
     @Override public void onEnable() {
         saveDefaultConfig();
+        migrateConfigDefaults();
         prefix = getConfig().getString("messages.prefix", "");
         String p = getConfig().getString("database.table-prefix", "de_");
         if (!p.matches("[A-Za-z0-9_]+")) {
@@ -75,6 +81,32 @@ public final class DiamondEconomyPlugin extends JavaPlugin implements CommandExe
             });
         }, 20L, refreshTicks);
         getLogger().info("DiamondEconomy enabled. Currency uses whole Diamonds only.");
+    }
+
+    /** Adds newly introduced default settings to an existing config without overwriting user values. */
+    private void migrateConfigDefaults() {
+        try (InputStream input = getResource("config.yml")) {
+            if (input == null) {
+                getLogger().warning("Could not load bundled config.yml; config migration was skipped.");
+                return;
+            }
+            YamlConfiguration defaults = YamlConfiguration.loadConfiguration(
+                    new InputStreamReader(input, StandardCharsets.UTF_8));
+            boolean changed = false;
+            for (String path : defaults.getKeys(true)) {
+                if (defaults.isConfigurationSection(path)) continue;
+                if (!getConfig().contains(path)) {
+                    getConfig().set(path, defaults.get(path));
+                    changed = true;
+                }
+            }
+            if (changed) {
+                saveConfig();
+                getLogger().info("Added missing default configuration options without overwriting existing settings.");
+            }
+        } catch (IOException ex) {
+            getLogger().log(java.util.logging.Level.SEVERE, "Could not migrate default configuration options.", ex);
+        }
     }
 
     @Override public void onDisable() {
@@ -310,6 +342,7 @@ public final class DiamondEconomyPlugin extends JavaPlugin implements CommandExe
             try {
                 // Load the file first so edits to commands.reload-enabled are applied immediately.
                 reloadConfig();
+                migrateConfigDefaults();
                 if (!getConfig().getBoolean("commands.reload-enabled", true)) {
                     msg(s, "reload-disabled");
                     return true;
