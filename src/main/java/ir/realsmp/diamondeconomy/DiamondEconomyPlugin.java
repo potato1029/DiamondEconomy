@@ -217,7 +217,7 @@ public final class DiamondEconomyPlugin extends JavaPlugin implements CommandExe
         }
         if (cmd.equals("reload")) {
             if (!getConfig().getBoolean("commands.reload-enabled", true)) { msg(s, "reload-disabled"); return true; }
-            if (!s.hasPermission("diamondeconomy.reload")) { noPerm(s); return true; }
+            if (!s.hasPermission("diamondeconomy.reload") && !s.hasPermission("diamondeconomy.admin")) { noPerm(s); return true; }
             try {
                 reloadConfig();
                 String tablePrefix = getConfig().getString("database.table-prefix", "de_");
