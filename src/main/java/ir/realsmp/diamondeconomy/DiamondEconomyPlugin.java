@@ -9,6 +9,9 @@ import org.bukkit.OfflinePlayer;
 import org.bukkit.command.*;
 import org.bukkit.entity.Player;
 import org.bukkit.event.Listener;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.player.PlayerJoinEvent;
+import me.clip.placeholderapi.expansion.PlaceholderExpansion;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.RegisteredServiceProvider;
 import org.bukkit.plugin.java.JavaPlugin;
@@ -25,6 +28,8 @@ public final class DiamondEconomyPlugin extends JavaPlugin implements CommandExe
     private String prefix;
     private String accountsTable, transactionsTable;
     private Economy vaultProvider;
+    private PlaceholderExpansion placeholderExpansion;
+    private final Map<UUID, Long> balanceCache = new java.util.concurrent.ConcurrentHashMap<>();
 
     @Override public void onEnable() {
         saveDefaultConfig();
@@ -43,7 +48,7 @@ public final class DiamondEconomyPlugin extends JavaPlugin implements CommandExe
             getLogger().log(java.util.logging.Level.SEVERE, "Could not initialize MariaDB. Plugin disabled.", ex);
             getServer().getPluginManager().disablePlugin(this); return;
         }
-        for (String name : List.of("bal", "pay", "deposit", "withdraw", "eco", "baltop")) {
+        for (String name : List.of("bal", "pay", "deposit", "withdraw", "eco", "baltop", "dia")) {
             PluginCommand cmd = getCommand(name);
             if (cmd != null) { cmd.setExecutor(this); cmd.setTabCompleter(this); }
         }
@@ -53,11 +58,28 @@ public final class DiamondEconomyPlugin extends JavaPlugin implements CommandExe
             getLogger().info("Registered Diamond Economy as the Vault economy provider.");
         } else getLogger().warning("Vault was not found. Commands work, but Vault integrations are unavailable.");
         getServer().getPluginManager().registerEvents(this, this);
+        if (getServer().getPluginManager().getPlugin("PlaceholderAPI") != null) {
+            placeholderExpansion = new DiamondExpansion();
+            placeholderExpansion.register();
+            getLogger().info("Registered PlaceholderAPI expansion: %diamondeconomy_balance%");
+        } else getLogger().info("PlaceholderAPI not found; economy placeholders are unavailable.");
+        getServer().getScheduler().runTaskTimer(this, () -> {
+            List<Map.Entry<UUID, String>> online = Bukkit.getOnlinePlayers().stream()
+                    .map(player -> Map.entry(player.getUniqueId(), player.getName())).toList();
+            getServer().getScheduler().runTaskAsynchronously(this, () -> {
+                for (Map.Entry<UUID, String> entry : online) {
+                    try { balanceCache.put(entry.getKey(), balance(entry.getKey(), entry.getValue())); }
+                    catch (SQLException ex) { getLogger().fine("Could not refresh cached balance for " + entry.getValue()); }
+                }
+            });
+        }, 20L, 40L);
         getLogger().info("DiamondEconomy enabled. Currency uses whole Diamonds only.");
     }
 
     @Override public void onDisable() {
         if (vaultProvider != null) getServer().getServicesManager().unregister(Economy.class, vaultProvider);
+        if (placeholderExpansion != null) placeholderExpansion.unregister();
+        balanceCache.clear();
     }
 
     private Connection connect() throws SQLException {
@@ -123,7 +145,7 @@ public final class DiamondEconomyPlugin extends JavaPlugin implements CommandExe
                     ps.setLong(1, after); ps.setString(2, target.toString()); ps.executeUpdate();
                 }
                 log(c, target, targetName, actor, actorName, type, Math.abs(delta), after, note);
-                c.commit(); return after;
+                c.commit(); balanceCache.put(target, after); return after;
             } catch (Exception ex) { c.rollback(); if (ex instanceof SQLException se) throw se; if (ex instanceof RuntimeException re) throw re; throw new SQLException(ex); }
             finally { c.setAutoCommit(true); }
         }
@@ -154,9 +176,21 @@ public final class DiamondEconomyPlugin extends JavaPlugin implements CommandExe
                 log(c, from.getUniqueId(), from.getName(), from.getUniqueId(), from.getName(), "PAY_SENT", amount, fAfter, "To " + to.getName());
                 log(c, to.getUniqueId(), to.getName(), from.getUniqueId(), from.getName(), "PAY_RECEIVED", amount, tAfter, "From " + from.getName());
                 c.commit();
+                balanceCache.put(from.getUniqueId(), fAfter);
+                balanceCache.put(to.getUniqueId(), tAfter);
             } catch (Exception ex) { c.rollback(); if (ex instanceof SQLException se) throw se; throw ex; }
             finally { c.setAutoCommit(true); }
         }
+    }
+
+    @EventHandler
+    public void onPlayerJoin(PlayerJoinEvent event) {
+        UUID uuid = event.getPlayer().getUniqueId();
+        String name = event.getPlayer().getName();
+        getServer().getScheduler().runTaskAsynchronously(this, () -> {
+            try { balanceCache.put(uuid, balance(uuid, name)); }
+            catch (SQLException ex) { getLogger().fine("Could not load balance cache for " + name); }
+        });
     }
 
     private void msg(CommandSender sender, String key, Map<String,String> vars) {
@@ -176,6 +210,26 @@ public final class DiamondEconomyPlugin extends JavaPlugin implements CommandExe
 
     @Override public boolean onCommand(CommandSender s, Command command, String label, String[] a) {
         String cmd = command.getName().toLowerCase(Locale.ROOT);
+        if (cmd.equals("dia")) {
+            if (a.length == 0) { msg(s, "dia-help"); return true; }
+            cmd = a[0].toLowerCase(Locale.ROOT);
+            a = Arrays.copyOfRange(a, 1, a.length);
+        }
+        if (cmd.equals("reload")) {
+            if (!getConfig().getBoolean("commands.reload-enabled", true)) { msg(s, "reload-disabled"); return true; }
+            if (!s.hasPermission("diamondeconomy.reload")) { noPerm(s); return true; }
+            try {
+                reloadConfig();
+                String tablePrefix = getConfig().getString("database.table-prefix", "de_");
+                if (!tablePrefix.matches("[A-Za-z0-9_]+")) throw new IllegalArgumentException("Invalid database table prefix.");
+                accountsTable = tablePrefix + "accounts";
+                transactionsTable = tablePrefix + "transactions";
+                prefix = getConfig().getString("messages.prefix", "");
+                initializeDatabase();
+                msg(s, "reload-success");
+            } catch (Exception ex) { dbError(s, ex); }
+            return true;
+        }
         if (cmd.equals("bal")) {
             if (!s.hasPermission("diamondeconomy.balance")) { noPerm(s); return true; }
             OfflinePlayer target = a.length > 0 && s.hasPermission("diamondeconomy.admin") ? offline(a[0]) : (s instanceof Player pl ? pl : null);
@@ -282,13 +336,44 @@ public final class DiamondEconomyPlugin extends JavaPlugin implements CommandExe
     }
 
     @Override public List<String> onTabComplete(CommandSender s,Command c,String alias,String[] a) {
-        if(c.getName().equalsIgnoreCase("eco") && s.hasPermission("diamondeconomy.admin")) {
+        String commandName = c.getName().toLowerCase(Locale.ROOT);
+        if (commandName.equals("dia")) {
+            if (a.length == 1) return filter(List.of("bal", "pay", "deposit", "withdraw", "eco", "baltop", "reload"), a[0]);
+            if (a.length > 1) {
+                commandName = a[0].toLowerCase(Locale.ROOT);
+                a = Arrays.copyOfRange(a, 1, a.length);
+            }
+        }
+        if (commandName.equals("pay") && a.length == 1 && getConfig().getBoolean("commands.pay-tab-complete-online-players", true)) {
+            String token = a[0].toLowerCase(Locale.ROOT);
+            return Bukkit.getOnlinePlayers().stream().map(Player::getName)
+                    .filter(name -> name.toLowerCase(Locale.ROOT).startsWith(token))
+                    .sorted(String.CASE_INSENSITIVE_ORDER).toList();
+        }
+        if(commandName.equals("eco") && s.hasPermission("diamondeconomy.admin")) {
             if(a.length==1)return filter(List.of("give","take","set","history"),a[0]);
             if(a.length==2 && !a[0].equalsIgnoreCase("history"))return null;
         }
         return Collections.emptyList();
     }
-    private List<String> filter(List<String> values,String token){return values.stream().filter(v->v.startsWith(token.toLowerCase(Locale.ROOT))).toList();}
+    private List<String> filter(List<String> values,String token){return values.stream().filter(v->v.toLowerCase(Locale.ROOT).startsWith(token.toLowerCase(Locale.ROOT))).toList();}
+
+    private final class DiamondExpansion extends PlaceholderExpansion {
+        @Override public String getIdentifier() { return "diamondeconomy"; }
+        @Override public String getAuthor() { return "REAL SMP"; }
+        @Override public String getVersion() { return getPluginMeta().getVersion(); }
+        @Override public boolean persist() { return true; }
+        @Override public String onRequest(OfflinePlayer player, String params) {
+            if (player == null) return "";
+            long amount = balanceCache.getOrDefault(player.getUniqueId(), 0L);
+            return switch (params.toLowerCase(Locale.ROOT)) {
+                case "balance", "balance_formatted" -> n(amount);
+                case "balance_raw" -> Long.toString(amount);
+                case "balance_with_symbol" -> n(amount) + " " + getConfig().getString("currency.symbol", "💎");
+                default -> null;
+            };
+        }
+    }
 
     private final class DiamondVaultEconomy extends AbstractEconomy {
         private OfflinePlayer player(String name) { return Bukkit.getOfflinePlayer(name); }
