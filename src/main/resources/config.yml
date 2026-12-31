@@ -2,6 +2,9 @@ currency:
   singular: Diamond
   plural: Diamonds
   symbol: "💎"
+commands:
+  reload-enabled: true
+  pay-tab-complete-online-players: true
 limits:
   pay-minimum: 1
   pay-maximum: 1000000
@@ -19,7 +22,18 @@ database:
   use-ssl: false
   table-prefix: "de_"
 messages:
-  prefix: "<gradient:#f472b6:#a78bfa><bold>DIAMOND</bold></gradient> <dark_gray>◆</dark_gray> "
+  prefix: "<b><gradient:#61C6EE:#A3DEFF:#61C6EE>ᴅɪᴀᴍᴏɴᴅ</gradient></b> <dark_gray>◆</dark_gray> "
+  dia-help: |
+    <gradient:#61C6EE:#A3DEFF:#61C6EE><bold>ᴅɪᴀᴍᴏɴᴅ ᴇᴄᴏɴᴏᴍʏ</bold></gradient>
+    <gray>/dia bal [player] <dark_gray>—</dark_gray> View balance</gray>
+    <gray>/dia pay <player> <amount> <dark_gray>—</dark_gray> Send Diamonds</gray>
+    <gray>/dia deposit <dark_gray>—</dark_gray> Deposit physical Diamonds</gray>
+    <gray>/dia withdraw <amount> <dark_gray>—</dark_gray> Withdraw Diamonds</gray>
+    <gray>/dia eco <give|take|set|history> ...</gray>
+    <gray>/dia baltop [page]</gray>
+    <gray>/dia reload <dark_gray>—</dark_gray> Reload configuration</gray>
+  reload-success: "<gradient:#61C6EE:#A3DEFF:#61C6EE>DiamondEconomy configuration reloaded successfully.</gradient>"
+  reload-disabled: "<red>Reload command is disabled in the configuration.</red>"
   no-permission: "<red>You do not have permission to do that.</red>"
   players-only: "<red>This command can only be used by a player.</red>"
   invalid-amount: "<red>Enter a valid whole number greater than zero.</red>"
