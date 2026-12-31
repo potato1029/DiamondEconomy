@@ -77,7 +77,7 @@ messages:
   baltop-header: |
     <gradient:#FFD361:#4F1724><b>✦</b></gradient><gradient:#4F1724:#F72094><st><b> ────</b></st><b>ʀɪᴄ</b><b>ʜ ᴘᴇᴏ</b></gradient><gradient:#F72094:#3B0723><b>ᴘʟᴇ ᴄʟᴜʙ</b><st><b>────</b></st></gradient><gradient:#3B0723:#FFD361><st><b> </b></st><b>✦</b></gradient>
     
-  baltop-line: "<#38BDF8>•</#38BDF8> <#E5E7EB>{player}</#E5E7EB> <dark_gray>:</dark_gray> <#7DD3FC>{balance}</#7DD3FC> <#F5C96B>◆</#F5C96B>"
+  baltop-line: "<#38BDF8>•</#38BDF8> <#E5E7EB>{player}</#E5E7EB> <#7DD3FC>{balance}</#7DD3FC> <#F5C96B>◆</#F5C96B>"
   baltop-empty: "<gray>No players found on this page.</gray>"
   database-error: "<red>The economy database is temporarily unavailable. Please try again.</red>"
   usage: "<gray>Usage: <white>{usage}</white></gray>"
@@ -103,7 +103,7 @@ baltop:
   # Fixed-width alignment for /baltop player rows.
   alignment:
     enabled: true
-    font: "minecraft:uniform" # Fixed-width Minecraft font for reliable column alignment.
+    font: "" # Empty keeps the normal Minecraft font size; optional custom font key.
     player-width: 16 # Player-name column width.
     gap: 8 # Extra spaces between the player-name and balance columns.
     balance-width: 9 # Right-aligned balance column width.
