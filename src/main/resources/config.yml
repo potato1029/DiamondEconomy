@@ -58,5 +58,6 @@ messages:
     <dark_gray>━━━━━━━━━━━━━━━━━━━━</dark_gray>
   baltop-line: "<gradient:#38BDF8:#7DD3FC:#60A5FA>•</gradient> <white><bold>{player}</bold></white> <dark_gray>:</dark_gray> <gradient:#7DD3FC:#E0F2FE:#38BDF8><bold>{balance}</bold></gradient> <aqua>◆</aqua>"
   baltop-empty: "<gray>No players found on this page.</gray>"
+  baltop-footer: "<gradient:#FFD361:#4F1724><b>✦</b></gradient><gradient:#4F1724:#F72094><st><b> ───────</b></st><st><b>───────</b></st></gradient><gradient:#F72094:#3B0723><st><b>──────</b></st><st><b>────────</b></st></gradient><gradient:#3B0723:#FFD361><st><b> </b></st><b>✦</b></gradient>"
   database-error: "<red>The economy database is temporarily unavailable. Please try again.</red>"
   usage: "<gray>Usage: <white>{usage}</white></gray>"
