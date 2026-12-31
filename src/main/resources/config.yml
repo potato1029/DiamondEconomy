@@ -1,7 +1,7 @@
 currency:
-  singular: Diamond
-  plural: Diamonds
-  symbol: "💎"
+  singular: "◆"
+  plural: "◆"
+  symbol: "◆"
 commands:
   reload-enabled: true
   pay-tab-complete-online-players: true
