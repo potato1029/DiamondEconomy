@@ -214,7 +214,7 @@ public final class DiamondEconomyPlugin extends JavaPlugin implements CommandExe
             char marker = input.charAt(i);
             if ((marker == '&' || marker == '§') && i + 1 < input.length()) {
                 // &#RRGGBB
-                if (input.charAt(i + 1) == '#' && i + 8 < input.length()) {
+                if (input.charAt(i + 1) == '#' && i + 7 < input.length()) {
                     String hex = input.substring(i + 2, i + 8);
                     if (hex.matches("[0-9a-fA-F]{6}")) {
                         out.append("<#").append(hex).append(">");
