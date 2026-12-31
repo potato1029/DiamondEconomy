@@ -63,6 +63,7 @@ public final class DiamondEconomyPlugin extends JavaPlugin implements CommandExe
             placeholderExpansion.register();
             getLogger().info("Registered PlaceholderAPI expansion: %diamondeconomy_balance%");
         } else getLogger().info("PlaceholderAPI not found; economy placeholders are unavailable.");
+        long refreshTicks = Math.max(20L, getConfig().getLong("cache.refresh-interval-ticks", 40L));
         getServer().getScheduler().runTaskTimer(this, () -> {
             List<Map.Entry<UUID, String>> online = Bukkit.getOnlinePlayers().stream()
                     .map(player -> Map.entry(player.getUniqueId(), player.getName())).toList();
@@ -72,7 +73,7 @@ public final class DiamondEconomyPlugin extends JavaPlugin implements CommandExe
                     catch (SQLException ex) { getLogger().fine("Could not refresh cached balance for " + entry.getValue()); }
                 }
             });
-        }, 20L, 40L);
+        }, 20L, refreshTicks);
         getLogger().info("DiamondEconomy enabled. Currency uses whole Diamonds only.");
     }
 
@@ -275,7 +276,17 @@ public final class DiamondEconomyPlugin extends JavaPlugin implements CommandExe
         sender.sendMessage(mini.deserialize(normalizeLegacyColors((isBaltopMessage ? "" : prefix) + raw)));
     }
     private void msg(CommandSender sender, String key) { msg(sender, key, Map.of()); }
-    private String n(long amount) { return String.format(Locale.US, "%,d", amount); }
+    private String n(long amount) {
+        String pattern = getConfig().getString("format.number-pattern", "#,##0");
+        try {
+            java.text.DecimalFormat formatter = new java.text.DecimalFormat(pattern,
+                    java.text.DecimalFormatSymbols.getInstance(Locale.US));
+            formatter.setRoundingMode(java.math.RoundingMode.DOWN);
+            return formatter.format(amount);
+        } catch (IllegalArgumentException ex) {
+            return String.format(Locale.US, "%,d", amount);
+        }
+    }
     private Long amount(String raw) { try { if (!raw.matches("[0-9]+")) return null; return Long.parseLong(raw); } catch (NumberFormatException e) { return null; } }
     private OfflinePlayer offline(String name) {
         Player online = Bukkit.getPlayerExact(name);
@@ -374,8 +385,13 @@ public final class DiamondEconomyPlugin extends JavaPlugin implements CommandExe
             if (!s.hasPermission("diamondeconomy.withdraw")) { noPerm(s); return true; }
             if (!(s instanceof Player p)) { msg(s,"players-only"); return true; }
             if (a.length!=1) { msg(s,"usage",Map.of("usage","/withdraw <amount>")); return true; }
-            Long value=amount(a[0]); long max=getConfig().getLong("limits.withdraw-maximum",1000000);
-            if (value==null || value<1 || value>max) { msg(s,"invalid-amount"); return true; }
+            Long value=amount(a[0]);
+            long min=getConfig().getLong("limits.withdraw-minimum",1);
+            long max=getConfig().getLong("limits.withdraw-maximum",1000000);
+            if (value==null || value<min || value>max) {
+                msg(s,"withdraw-limits",Map.of("min",n(min),"max",n(max)));
+                return true;
+            }
             try { change(p.getUniqueId(),p.getName(),p.getUniqueId(),p.getName(),"WITHDRAW",-value,"Physical withdrawal"); givePhysical(p,value,0); msg(s,"withdraw-success",Map.of("amount",n(value))); }
             catch (IllegalStateException ex) { if ("INSUFFICIENT".equals(ex.getMessage())) msg(s,"pay-insufficient",Map.of("amount",n(value),"balance",n(safeBalance(p.getUniqueId(),p.getName())))); else dbError(s,ex); }
             catch (Exception ex) { dbError(s,ex); } return true;
@@ -415,19 +431,39 @@ public final class DiamondEconomyPlugin extends JavaPlugin implements CommandExe
         for(ItemStack extra:overflow.values()) p.getWorld().dropItemNaturally(p.getLocation(),extra);
     }
     private void showHistory(CommandSender s,OfflinePlayer p) {
-        try(Connection c=connect();PreparedStatement ps=c.prepareStatement("SELECT id,type,amount,created_at FROM "+transactionsTable+" WHERE player_uuid=? ORDER BY id DESC LIMIT 10")) {
-            ps.setString(1,p.getUniqueId().toString()); msg(s,"eco-history-header",Map.of("player",safeName(p.getName())));
+        int historyLimit = Math.max(1, Math.min(100, getConfig().getInt("history.max-entries", 10)));
+        String datePattern = getConfig().getString("history.date-format", "yyyy-MM-dd HH:mm");
+        try(Connection c=connect();PreparedStatement ps=c.prepareStatement("SELECT id,type,amount,created_at FROM "+transactionsTable+" WHERE player_uuid=? ORDER BY id DESC LIMIT ?")) {
+            ps.setString(1,p.getUniqueId().toString());
+            ps.setInt(2,historyLimit);
+            msg(s,"eco-history-header",Map.of("player",safeName(p.getName())));
             try(ResultSet rs=ps.executeQuery()) { while(rs.next()) {
-                String date=rs.getTimestamp("created_at").toInstant().atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"));
+                String date;
+                try {
+                    date=rs.getTimestamp("created_at").toInstant().atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern(datePattern));
+                } catch (IllegalArgumentException ex) {
+                    date=rs.getTimestamp("created_at").toInstant().atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"));
+                }
                 msg(s,"history-line",Map.of("id",Long.toString(rs.getLong("id")),"type",rs.getString("type"),"amount",n(rs.getLong("amount")),"date",date));
             }}
         } catch(Exception ex){dbError(s,ex);}
     }
     private void showTop(CommandSender s,int page) {
-        try(Connection c=connect();PreparedStatement ps=c.prepareStatement("SELECT username,balance FROM "+accountsTable+" ORDER BY balance DESC,username ASC LIMIT 10 OFFSET ?")) {
-            ps.setInt(1,(page-1)*10); msg(s,"baltop-header",Map.of("page",Integer.toString(page)));
+        int pageSize = Math.max(1, Math.min(100, getConfig().getInt("baltop.entries-per-page", 10)));
+        String orderBy = getConfig().getString("baltop.order-by", "balance").toLowerCase(Locale.ROOT);
+        if (!orderBy.equals("balance") && !orderBy.equals("username")) orderBy = "balance";
+        String direction = getConfig().getString("baltop.order", "DESC").toUpperCase(Locale.ROOT);
+        if (!direction.equals("ASC") && !direction.equals("DESC")) direction = "DESC";
+        String secondary = orderBy.equals("balance") ? ",username ASC" : "";
+        long offsetLong = (long)(Math.max(1, page) - 1) * pageSize;
+        int offset = (int)Math.min(Integer.MAX_VALUE, offsetLong);
+        String sql = "SELECT username,balance FROM " + accountsTable + " ORDER BY " + orderBy + " " + direction + secondary + " LIMIT ? OFFSET ?";
+        try(Connection c=connect();PreparedStatement ps=c.prepareStatement(sql)) {
+            ps.setInt(1,pageSize);
+            ps.setInt(2,offset);
+            msg(s,"baltop-header",Map.of("page",Integer.toString(page),"entries",Integer.toString(pageSize),"start",Integer.toString(offset+1),"end",Integer.toString(offset+pageSize)));
             try(ResultSet rs=ps.executeQuery()) {
-                int rank=(page-1)*10;
+                int rank=offset;
                 boolean any=false;
                 while(rs.next()) {
                     any=true;
@@ -436,8 +472,9 @@ public final class DiamondEconomyPlugin extends JavaPlugin implements CommandExe
                 }
                 if(!any) {
                     msg(s,"baltop-empty");
-                } else {
-                    s.sendMessage(net.kyori.adventure.text.Component.empty());
+                } else if (getConfig().getBoolean("baltop.footer.enabled", true)) {
+                    int blankLines = Math.max(0, Math.min(5, getConfig().getInt("baltop.footer.blank-lines", 1)));
+                    for (int i=0;i<blankLines;i++) s.sendMessage(net.kyori.adventure.text.Component.empty());
                     msg(s,"baltop-footer");
                 }
             }
