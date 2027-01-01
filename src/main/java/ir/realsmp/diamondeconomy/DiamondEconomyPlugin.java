@@ -700,8 +700,18 @@ public final class DiamondEconomyPlugin extends JavaPlugin implements CommandExe
         }
         @Override public EconomyResponse depositPlayer(String name,double amount){return depositPlayer(player(name),amount);}
         @Override public EconomyResponse depositPlayer(OfflinePlayer p,double amount){
-            Long value=wholeAmount(amount);
-            if(value==null)return response(0,getBalance(p),EconomyResponse.ResponseType.FAILURE,"Only positive whole Diamond amounts within the supported range are allowed.");
+            if(!Double.isFinite(amount) || amount <= 0) {
+                return response(0,getBalance(p),EconomyResponse.ResponseType.FAILURE,"Deposit amount must be positive.");
+            }
+            final long value;
+            try {
+                // EMF calculates fish sale worth as a double (often fractional).
+                // Keep balances integral while rounding Vault deposits to the nearest Diamond.
+                value=BigDecimal.valueOf(amount).setScale(0, java.math.RoundingMode.HALF_UP).longValueExact();
+            } catch(ArithmeticException ex) {
+                return response(0,getBalance(p),EconomyResponse.ResponseType.FAILURE,"Deposit amount is outside the supported range.");
+            }
+            if(value<=0)return response(0,getBalance(p),EconomyResponse.ResponseType.FAILURE,"Deposit amount rounds to less than one Diamond.");
             try{long after=change(p.getUniqueId(),p.getName(),null,"Vault","VAULT_DEPOSIT",value,"Vault deposit");return response(value,after,EconomyResponse.ResponseType.SUCCESS,null);}
             catch(Exception e){return response(value,getBalance(p),EconomyResponse.ResponseType.FAILURE,e.getMessage());}
         }
