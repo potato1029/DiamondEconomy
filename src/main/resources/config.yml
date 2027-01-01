@@ -161,6 +161,7 @@ messages:
   pay-received: "<gray>You received <aqua><bold>{amount}</bold></aqua> ◆ from <white>{player}</white>.</gray>"
   pay-insufficient: "<red>You need {amount} ◆, but your balance is {balance}.</red>"
   pay-limits: "<red>Payment must be between {min} and {max} ◆.</red>"
+  pay-player-not-found: "<red>Player <white>{player}</white> has never joined this server or could not be found.</red>"
   deposit-success: "<gray>Deposited <aqua><bold>{amount}</bold></aqua> Diamonds.</gray>"
   deposit-empty: "<red>You have no physical ◆ or Diamond Blocks to deposit.</red>"
   withdraw-success: "<gray>Withdrew <aqua><bold>{amount}</bold></aqua> Diamonds. Any overflow was dropped nearby.</gray>"
