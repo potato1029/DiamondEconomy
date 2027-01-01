@@ -242,33 +242,35 @@ public final class DiamondEconomyPlugin extends JavaPlugin implements CommandExe
         }
     }
 
-    private void transfer(Player from, OfflinePlayer to, long amount) throws SQLException {
+    private void transfer(Player from, UUID toUuid, String toName, long amount) throws SQLException {
         try (Connection c = connect()) {
             c.setAutoCommit(false);
             try {
                 ensureAccount(c, from.getUniqueId(), from.getName());
-                ensureAccount(c, to.getUniqueId(), to.getName());
-                UUID first = from.getUniqueId().compareTo(to.getUniqueId()) < 0 ? from.getUniqueId() : to.getUniqueId();
-                UUID second = first.equals(from.getUniqueId()) ? to.getUniqueId() : from.getUniqueId();
+                UUID first = from.getUniqueId().compareTo(toUuid) < 0 ? from.getUniqueId() : toUuid;
+                UUID second = first.equals(from.getUniqueId()) ? toUuid : from.getUniqueId();
                 long fb, tb;
                 try (PreparedStatement ps = c.prepareStatement("SELECT uuid,balance FROM " + accountsTable + " WHERE uuid IN (?,?) ORDER BY uuid FOR UPDATE")) {
                     ps.setString(1, first.toString()); ps.setString(2, second.toString());
                     try (ResultSet rs = ps.executeQuery()) {
                         Map<String,Long> m = new HashMap<>(); while (rs.next()) m.put(rs.getString(1), rs.getLong(2));
-                        fb = m.get(from.getUniqueId().toString()); tb = m.get(to.getUniqueId().toString());
+                        Long fromBalance = m.get(from.getUniqueId().toString());
+                        Long toBalance = m.get(toUuid.toString());
+                        if (fromBalance == null || toBalance == null) throw new IllegalStateException("TARGET_NOT_FOUND");
+                        fb = fromBalance; tb = toBalance;
                     }
                 }
                 if (fb < amount) throw new IllegalStateException("INSUFFICIENT");
                 long fAfter = fb - amount, tAfter = Math.addExact(tb, amount);
                 try (PreparedStatement ps = c.prepareStatement("UPDATE " + accountsTable + " SET balance=? WHERE uuid=?")) {
                     ps.setLong(1, fAfter); ps.setString(2, from.getUniqueId().toString()); ps.executeUpdate();
-                    ps.setLong(1, tAfter); ps.setString(2, to.getUniqueId().toString()); ps.executeUpdate();
+                    ps.setLong(1, tAfter); ps.setString(2, toUuid.toString()); ps.executeUpdate();
                 }
-                log(c, from.getUniqueId(), from.getName(), from.getUniqueId(), from.getName(), "PAY_SENT", amount, fAfter, "To " + to.getName());
-                log(c, to.getUniqueId(), to.getName(), from.getUniqueId(), from.getName(), "PAY_RECEIVED", amount, tAfter, "From " + from.getName());
+                log(c, from.getUniqueId(), from.getName(), from.getUniqueId(), from.getName(), "PAY_SENT", amount, fAfter, "To " + toName);
+                log(c, toUuid, toName, from.getUniqueId(), from.getName(), "PAY_RECEIVED", amount, tAfter, "From " + from.getName());
                 c.commit();
                 balanceCache.put(from.getUniqueId(), fAfter);
-                balanceCache.put(to.getUniqueId(), tAfter);
+                balanceCache.put(toUuid, tAfter);
             } catch (Exception ex) { c.rollback(); if (ex instanceof SQLException se) throw se; throw ex; }
             finally { c.setAutoCommit(true); }
         }
@@ -414,8 +416,40 @@ public final class DiamondEconomyPlugin extends JavaPlugin implements CommandExe
         }
     }
     private Long amount(String raw) { try { if (!raw.matches("[0-9]+")) return null; return Long.parseLong(raw); } catch (NumberFormatException e) { return null; } }
+    private record KnownPlayer(UUID uuid, String name) {}
+
+    /**
+     * Resolve /pay recipients only from accounts already registered by a previous join.
+     * LOWER() makes lookup case-insensitive and the stored username/UUID remain canonical.
+     * This method never creates an account.
+     */
+    private KnownPlayer findKnownPayRecipient(String input) throws SQLException {
+        try (Connection c = connect();
+             PreparedStatement ps = c.prepareStatement(
+                     "SELECT uuid,username FROM " + accountsTable +
+                     " WHERE LOWER(username)=LOWER(?) ORDER BY created_at ASC LIMIT 2")) {
+            ps.setString(1, input);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) return null;
+                String uuidText = rs.getString("uuid");
+                String canonicalName = rs.getString("username");
+                if (rs.next()) {
+                    getLogger().warning("Ambiguous case-insensitive /pay recipient name in accounts table: " + input);
+                    return null;
+                }
+                try {
+                    return new KnownPlayer(UUID.fromString(uuidText), canonicalName);
+                } catch (IllegalArgumentException ex) {
+                    throw new SQLException("Invalid UUID stored for player " + canonicalName, ex);
+                }
+            }
+        }
+    }
+
     private OfflinePlayer offline(String name) {
-        Player online = Bukkit.getPlayerExact(name);
+        Player online = Bukkit.getOnlinePlayers().stream()
+                .filter(player -> player.getName().equalsIgnoreCase(name))
+                .findFirst().orElse(null);
         return online != null ? online : Bukkit.getOfflinePlayer(name);
     }
     private void noPerm(CommandSender s) { msg(s, "no-permission"); }
@@ -474,16 +508,25 @@ public final class DiamondEconomyPlugin extends JavaPlugin implements CommandExe
             if (!s.hasPermission("diamondeconomy.pay")) { noPerm(s); return true; }
             if (!(s instanceof Player p)) { msg(s, "players-only"); return true; }
             if (a.length != 2) { msg(s, "usage", Map.of("usage", "/pay <player> <amount>")); return true; }
-            OfflinePlayer target = offline(a[0]); Long value = amount(a[1]);
+            Long value = amount(a[1]);
             long min = getConfig().getLong("limits.pay-minimum", 1), max = getConfig().getLong("limits.pay-maximum", 1000000);
             if (value == null || value < min || value > max) { msg(s, "pay-limits", Map.of("min", n(min), "max", n(max))); return true; }
-            if (target.getUniqueId().equals(p.getUniqueId())) { msg(s, "pay-self"); return true; }
             try {
-                transfer(p, target, value);
-                msg(p, "pay-success", Map.of("amount", n(value), "player", safeName(target.getName())));
-                if (target.isOnline() && target.getPlayer() != null) msg(target.getPlayer(), "pay-received", Map.of("amount", n(value), "player", p.getName()));
-            } catch (IllegalStateException ex) { if ("INSUFFICIENT".equals(ex.getMessage())) msg(s, "pay-insufficient", Map.of("amount", n(value), "balance", n(safeBalance(p.getUniqueId(), p.getName())))); else dbError(s, ex); }
-            catch (Exception ex) { dbError(s, ex); } return true;
+                KnownPlayer target = findKnownPayRecipient(a[0]);
+                if (target == null) {
+                    msg(s, "pay-player-not-found", Map.of("player", a[0]));
+                    return true;
+                }
+                if (target.uuid().equals(p.getUniqueId())) { msg(s, "pay-self"); return true; }
+                transfer(p, target.uuid(), target.name(), value);
+                msg(p, "pay-success", Map.of("amount", n(value), "player", target.name()));
+                Player onlineTarget = Bukkit.getPlayer(target.uuid());
+                if (onlineTarget != null) msg(onlineTarget, "pay-received", Map.of("amount", n(value), "player", p.getName()));
+            } catch (IllegalStateException ex) {
+                if ("INSUFFICIENT".equals(ex.getMessage())) msg(s, "pay-insufficient", Map.of("amount", n(value), "balance", n(safeBalance(p.getUniqueId(), p.getName()))));
+                else if ("TARGET_NOT_FOUND".equals(ex.getMessage())) msg(s, "pay-player-not-found", Map.of("player", a[0]));
+                else dbError(s, ex);
+            } catch (Exception ex) { dbError(s, ex); } return true;
         }
         if (cmd.equals("deposit")) {
             if (!s.hasPermission("diamondeconomy.deposit")) { noPerm(s); return true; }
